@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#f5f6f8" />
+  <title>AI 비서실</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%82%EF%B8%8F%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- ── 로그인 ─────────────────────────────────────────────── -->
+    <section class="login" id="login-view">
+      <div class="login__card">
+        <div class="login__mark" aria-hidden="true">🗂️</div>
+        <h1 class="login__title">AI 비서실</h1>
+        <p class="login__sub">비서실 지시 · 에이전트 채팅방</p>
+        <div class="login__button" id="gsi-button"></div>
+        <p class="login__note" id="login-note" hidden></p>
+        <p class="login__hint">허용된 구글 계정으로만 열립니다</p>
+      </div>
+    </section>
+
+    <!-- ── 본문 ───────────────────────────────────────────────── -->
+    <section class="main" id="main-view" hidden>
+      <header class="topbar">
+        <div class="topbar__brand">AI 비서실</div>
+        <div class="topbar__right">
+          <span class="topbar__who" id="who"></span>
+          <button class="ghost" id="logout" type="button">로그아웃</button>
+        </div>
+      </header>
+
+      <nav class="tabs" role="tablist">
+        <button class="tabs__btn is-active" role="tab" data-tab="instruct" aria-selected="true">비서실 지시</button>
+        <button class="tabs__btn" role="tab" data-tab="room" aria-selected="false">에이전트 채팅방</button>
+      </nav>
+
+      <!-- 탭 1: 비서실 지시 -->
+      <section class="panel" id="panel-instruct" role="tabpanel">
+        <div class="panel__top">
+          <div class="target">
+            <span class="target__label">받는 사람</span>
+            <div class="seg" id="target-seg">
+              <button class="seg__btn is-active" type="button" data-target="pickle">🥒 피클 AI</button>
+              <button class="seg__btn" type="button" data-target="agent-room">🎼 메타 뮤즈</button>
+            </div>
+          </div>
+          <div class="statusbar" id="instruct-status"><span class="dot"></span><span id="instruct-status-text">대기 중</span></div>
+        </div>
+
+        <div class="scroll" id="instruct-list"></div>
+
+        <form class="composer composer--plain" id="instruct-form">
+          <div class="composer__row">
+            <textarea id="instruct-input" rows="2" placeholder="한 번 묻고 한 번 답합니다" enterkeyhint="send"></textarea>
+            <button class="send" id="instruct-send" type="submit" aria-label="보내기">보내기</button>
+          </div>
+          <p class="composer__hint" id="instruct-hint">1회 질문 · 답변이 오면 자동으로 확인 처리합니다</p>
+        </form>
+      </section>
+
+      <!-- 탭 2: 에이전트 채팅방 -->
+      <section class="panel" id="panel-room" role="tabpanel" hidden>
+        <div class="panel__top">
+          <div class="statusbar" id="room-status"><span class="dot"></span><span id="room-status-text">대기 중</span></div>
+          <div class="room-tools">
+            <button class="ghost" id="room-clear" type="button">정리</button>
+            <button class="ghost" id="room-restore" type="button" hidden>되돌리기</button>
+          </div>
+        </div>
+
+        <div class="scroll chat" id="room-list" aria-live="polite"></div>
+
+        <div class="composer">
+          <div class="composer__modes">
+            <div class="seg seg--mode" id="mode-seg">
+              <button class="seg__btn is-active" type="button" data-mode="single">💬 1회 질문</button>
+              <button class="seg__btn" type="button" data-mode="meeting">🤝 자동 회의</button>
+            </div>
+            <div class="pills" id="turn-pills" hidden>
+              <button class="pill is-active" type="button" data-turns="4">4턴</button>
+              <button class="pill" type="button" data-turns="6">6턴</button>
+              <button class="pill" type="button" data-turns="8">8턴</button>
+            </div>
+          </div>
+          <form class="composer__row" id="room-form">
+            <textarea id="room-input" rows="2" placeholder="피클 AI에게 물어보세요" enterkeyhint="send"></textarea>
+            <button class="send" id="room-send" type="submit" aria-label="보내기">보내기</button>
+          </form>
+          <p class="composer__hint" id="composer-hint">1회 질문 · 피클 AI가 답합니다</p>
+        </div>
+      </section>
+    </section>
+
+    <div class="toast" id="toast" hidden></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="app.js"></script>
+</body>
+</html>
