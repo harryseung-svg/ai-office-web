@@ -344,7 +344,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .chat { padding: 8px var(--pad) 16px; display: flex; flex-direction: column; gap: 10px; }
 
-.msg { display: flex; gap: 8px; align-items: flex-end; max-width: 100%; }
+/* 세로 flex에서 내용이 넘칠 때 말풍선·배지가 찌그러지지 않도록 */
+.chat > * { flex: none; }
+
+.msg { display: flex; gap: 8px; align-items: flex-end; max-width: 100%; flex: none; }
 .msg--right { flex-direction: row-reverse; }
 
 .avatar {
@@ -401,6 +404,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .meeting-badge {
   align-self: center;
+  flex: none;
   font-size: 11.5px;
   color: var(--ink-soft);
   background: #eef0f4;
