@@ -431,6 +431,18 @@
     }).join(" → ");
   }
 
+  /* 받침에 따라 '이/가'를 붙입니다 (피클이 / 뮤즈가 / Duet이). */
+  function subjectParticle(name) {
+    var text = String(name || "").trim();
+    var last = text.slice(-1);
+    var code = last.charCodeAt(0);
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      return text + ((code - 0xac00) % 28 === 0 ? "가" : "이");
+    }
+    if (/[a-z]/i.test(last)) return text + "이";
+    return text + "가";
+  }
+
   function updateComposerHint() {
     var input = $("#room-input");
     var hint = $("#composer-hint");
@@ -446,7 +458,7 @@
       } else {
         var meta = targetMeta(state.target);
         input.placeholder = meta.name + "에게 물어보세요";
-        hint.textContent = "1회 질문 · " + meta.name + "가 답합니다";
+        hint.textContent = "1회 질문 · " + subjectParticle(meta.name) + " 답합니다";
       }
     }
   }
