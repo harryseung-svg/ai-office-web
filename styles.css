@@ -8,6 +8,10 @@
   --mint-line: #a9e5c9;
   --muse: #e9e2fb;
   --muse-line: #c8b8f2;
+  --duet: #ffe3d1;
+  --duet-line: #f5c19f;
+  --dot: #dbeaff;
+  --dot-line: #a6cbf3;
   --bg: #f5f6f8;
   --surface: #ffffff;
   --ink: #191b1f;
@@ -195,9 +199,62 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
-/* ── 받는 사람 선택 ─────────────────────────────────────── */
+/* ── 받는 AI 선택 / 회의 설정 ─────────────────────────── */
 .target { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.target__label { font-size: 12px; color: var(--ink-faint); flex: none; }
+.target__label { font-size: 12px; color: var(--ink-faint); flex: none; white-space: nowrap; }
+
+.targetbar { padding: 0 var(--pad) 8px; background: var(--bg); }
+
+.picks { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+
+.pick {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  min-height: 32px;
+}
+.pick:active { background: #eef0f3; }
+.pick.is-active { color: #fff; background: #191b1f; border-color: #191b1f; }
+
+.pick[data-target="muse"].is-active,
+.pick[data-agent="muse"].is-active { background: var(--muse); border-color: var(--muse-line); color: #4b3390; }
+.pick[data-target="pickle"].is-active,
+.pick[data-agent="pickle"].is-active { background: var(--mint); border-color: var(--mint-line); color: #10623f; }
+.pick[data-target="claude-duet"].is-active,
+.pick[data-agent="claude-duet"].is-active { background: var(--duet); border-color: var(--duet-line); color: #8a4118; }
+.pick[data-target="dot"].is-active,
+.pick[data-agent="dot"].is-active { background: var(--dot); border-color: var(--dot-line); color: #14497e; }
+
+.setup { display: flex; flex-direction: column; gap: 6px; }
+
+.setup__row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.setup__label { font-size: 11.5px; color: var(--ink-faint); flex: none; white-space: nowrap; min-width: 30px; }
+
+/* 비서별 대기 칩 */
+.pending-row { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 var(--pad) 8px; background: var(--bg); }
+
+.pchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.pchip__dot { width: 6px; height: 6px; border-radius: 50%; background: #f0a800; animation: pulse 1.4s ease-in-out infinite; flex: none; }
+.pchip--muse { background: var(--muse); border-color: var(--muse-line); color: #4b3390; }
+.pchip--pickle { background: var(--mint); border-color: var(--mint-line); color: #10623f; }
+.pchip--duet { background: var(--duet); border-color: var(--duet-line); color: #8a4118; }
+.pchip--dot { background: var(--dot); border-color: var(--dot-line); color: #14497e; }
 
 .seg {
   display: inline-flex;
@@ -245,15 +302,31 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .chip--pickle { background: var(--mint); color: #10623f; }
 .chip--muse { background: var(--muse); color: #4b3390; }
+.chip--duet { background: var(--duet); color: #8a4118; }
+.chip--dot { background: var(--dot); color: #14497e; }
+.chip--all { background: #eceef2; color: #333a45; }
 
 .card__time { font-size: 11px; color: var(--ink-faint); }
 
 .card__q { margin: 0; font-size: 14.5px; white-space: pre-wrap; word-break: break-word; }
 
+.card__answer { margin: 10px 0 0; padding-top: 10px; border-top: 1px dashed var(--line); }
+
+.card__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4b5563;
+  background: #f1f2f5;
+  border-radius: 999px;
+  padding: 2px 8px;
+  margin-bottom: 6px;
+}
+
 .card__a {
-  margin: 10px 0 0;
-  padding-top: 10px;
-  border-top: 1px dashed var(--line);
+  margin: 0;
   font-size: 14px;
   color: #23303f;
   white-space: pre-wrap;
@@ -305,6 +378,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bubble--user { background: var(--yellow); color: #21200a; border-color: #ecd400; border-bottom-right-radius: 6px; }
 .bubble--pickle { background: var(--mint); color: #14372a; border-color: var(--mint-line); border-bottom-left-radius: 6px; }
 .bubble--muse { background: var(--muse); color: #2c2350; border-color: var(--muse-line); border-bottom-left-radius: 6px; }
+.bubble--duet { background: var(--duet); color: #4a2410; border-color: var(--duet-line); border-bottom-left-radius: 6px; }
+.bubble--dot { background: var(--dot); color: #10304f; border-color: var(--dot-line); border-bottom-left-radius: 6px; }
 
 .msg__meta { display: flex; gap: 6px; align-items: center; padding: 0 4px; }
 .msg__time { font-size: 10.5px; color: var(--ink-faint); }
@@ -339,6 +414,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
   user-select: none;         /* 펼치지 않는 한 줄 배지 */
 }
 
+.meeting-badge--muse { border-color: var(--muse-line); }
+.meeting-badge--pickle { border-color: var(--mint-line); }
+.meeting-badge--duet { border-color: var(--duet-line); }
+.meeting-badge--dot { border-color: var(--dot-line); }
+
 /* ── 입력창 ────────────────────────────────────────────── */
 .composer {
   border-top: 1px solid var(--line);
@@ -353,7 +433,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .seg--mode .seg__btn { font-size: 12.5px; padding: 6px 10px; min-height: 32px; }
 
-.pills { display: inline-flex; gap: 5px; }
+.pills { display: inline-flex; gap: 5px; flex-wrap: wrap; }
 
 .pill {
   background: var(--surface);
@@ -369,21 +449,57 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .composer__row { display: flex; gap: 8px; align-items: flex-end; }
 
+/* ── 입력 필드 ─────────────────────────────────────────────
+ * iOS Safari는 배경과 글자색을 따로 그려서, 테마(특히 다크)에서
+ * 흰 배경 + 흰 글씨가 되는 사고가 납니다. 입력 필드의 배경·글자색·
+ * 커서·플레이스홀더를 모두 직접 지정해 항상 보이게 합니다.
+ */
+input,
+textarea,
+select {
+  font: inherit;
+  font-size: 16px;            /* iOS가 입력할 때 화면을 확대하지 않도록 16px 이상 */
+  line-height: 1.45;
+  color: #0f172a;
+  background-color: #ffffff;
+  -webkit-text-fill-color: #0f172a;
+  caret-color: #0f172a;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  opacity: 1;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #8a94a6;
+  -webkit-text-fill-color: #8a94a6;
+  opacity: 1;
+}
+
+input:-webkit-autofill,
+textarea:-webkit-autofill {
+  -webkit-text-fill-color: #0f172a;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+}
+
 textarea {
   flex: 1;
   min-width: 0;
   resize: none;
-  border: 1px solid var(--line);
-  border-radius: 14px;
   padding: 10px 12px;
-  font: inherit;
-  font-size: 15px;
-  line-height: 1.45;
   max-height: 132px;
-  background: #fbfbfc;
-  color: var(--ink);
 }
-textarea:focus { outline: none; border-color: #c9cfda; background: #fff; }
+
+/* 포커스에서는 테두리만 바뀝니다. 배경을 바꾸면 다크 테마에서 다시 흰 배경이 됩니다. */
+textarea:focus,
+input:focus,
+select:focus {
+  outline: none;
+  border-color: #2f6bff;
+  box-shadow: 0 0 0 3px rgba(47, 107, 255, 0.16);
+}
 
 .send {
   flex: none;
@@ -424,9 +540,10 @@ textarea:focus { outline: none; border-color: #c9cfda; background: #fff; }
   .topbar__brand { font-size: 15px; }
   .topbar__who { max-width: 92px; }
   .msg__body { max-width: 80%; }
-  .target__label { display: none; }
   .seg__btn { padding: 7px 10px; font-size: 12.5px; }
   .bubble { font-size: 14px; }
+  .pick { font-size: 12px; padding: 5px 9px; min-height: 30px; }
+  .setup__label { min-width: 26px; }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -441,18 +558,68 @@ textarea:focus { outline: none; border-color: #c9cfda; background: #fff; }
     --mint-line: #2a6a4c;
     --muse: #2a2148;
     --muse-line: #4a3a80;
+    --duet: #3a2418;
+    --duet-line: #6b4326;
+    --dot: #16283d;
+    --dot-line: #2f5075;
   }
   .bubble--user { color: #21200a; }
   .bubble--pickle { color: #dff6ea; }
   .bubble--muse { color: #eae3ff; }
+  .bubble--duet { color: #ffe4d1; }
+  .bubble--dot { color: #dcecff; }
   .seg { background: #23262e; }
   .chip { background: #23262e; color: #cfd5df; }
   .chip--pickle { background: var(--mint); color: #dff6ea; }
   .chip--muse { background: var(--muse); color: #eae3ff; }
+  .chip--duet { background: var(--duet); color: #ffe4d1; }
+  .chip--dot { background: var(--dot); color: #dcecff; }
+  .card__who { background: #23262e; color: #cfd5df; }
+  .card__a { color: #dfe4ec; }
+  .pick { background: #1d2027; }
+  .pick:active { background: #23262e; }
+  .pick.is-active { background: #eef0f4; border-color: #eef0f4; color: #14171c; }
+  .pick[data-target="muse"].is-active,
+  .pick[data-agent="muse"].is-active { background: var(--muse); color: #eae3ff; }
+  .pick[data-target="pickle"].is-active,
+  .pick[data-agent="pickle"].is-active { background: var(--mint); color: #dff6ea; }
+  .pick[data-target="claude-duet"].is-active,
+  .pick[data-agent="claude-duet"].is-active { background: var(--duet); color: #ffe4d1; }
+  .pick[data-target="dot"].is-active,
+  .pick[data-agent="dot"].is-active { background: var(--dot); color: #dcecff; }
+  .pchip--muse { background: var(--muse); color: #eae3ff; }
+  .pchip--pickle { background: var(--mint); color: #dff6ea; }
+  .pchip--duet { background: var(--duet); color: #ffe4d1; }
+  .pchip--dot { background: var(--dot); color: #dcecff; }
   .meeting-badge { background: #23262e; }
   .meeting-chip { background: #3a2f0a; color: #ffe082; }
   .pill.is-active { background: #3a2f0a; color: #ffe082; border-color: #6b570f; }
-  textarea { background: #14171c; }
+  input,
+  textarea,
+  select {
+    color: #f8fafc;
+    background-color: #161b22;
+    -webkit-text-fill-color: #f8fafc;
+    caret-color: #f8fafc;
+    border-color: var(--line);
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #94a3b8;
+    -webkit-text-fill-color: #94a3b8;
+    opacity: 1;
+  }
+  input:-webkit-autofill,
+  textarea:-webkit-autofill {
+    -webkit-text-fill-color: #f8fafc;
+    -webkit-box-shadow: 0 0 0 1000px #161b22 inset;
+  }
+  textarea:focus,
+  input:focus,
+  select:focus {
+    border-color: #5b8cff;
+    box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.24);
+  }
   .send { background: #eef0f4; color: #14171c; }
   .ghost:active { background: #23262e; }
   .avatar { background: #23262e; }

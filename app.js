@@ -1,8 +1,8 @@
-/* AI 비서실 — 앱 로직
+/* AI 비서실 — 앱 로직 (4인 통합 비서실 · 피클 / 메타 뮤즈 / Claude Duet / ChatGPT Dot)
  *
  * · 구글 로그인(GSI) → 24시간 세션 토큰은 sessionStorage에만 저장
- * · 비서실 지시 : 25초 폴링, 화면에 보이면 자동 확인(ack)
- * · 에이전트 채팅방 : 28초 피드 동기화, 3자 말풍선, 화면만 정리/되돌리기
+ * · 비서실 지시 : 25초 폴링, 화면에 보이면 자동 확인(ack), 받는 AI 선택(전체·뮤즈·피클·Duet·Dot)
+ * · 에이전트 채팅방 : 28초 피드 동기화, 4인 말풍선·색 배지, 자동 회의 참가자·턴 선택
  */
 (function () {
   "use strict";
@@ -16,6 +16,8 @@
     tab: "aiOffice.tab",
     mode: "aiOffice.mode",
     turns: "aiOffice.turns",
+    target: "aiOffice.target",
+    agents: "aiOffice.agents",
     hidden: "aiOffice.hidden",
   };
 
@@ -24,11 +26,25 @@
   /* 자동 회의 1턴 말풍선에서 "[자동 회의 1/4] 주제:" 접두를 떼어냅니다. */
   var MEETING_PREFIX = /^\s*\[자동 회의\s*\d+\s*\/\s*\d+\]\s*(?:주제\s*[:：])?\s*/;
 
-  var SOURCE_META = {
-    web: { name: "나", avatar: "🙋", cls: "user", bubble: "bubble--user" },
-    pickle: { name: "피클 AI", avatar: "🥒", cls: "pickle", bubble: "bubble--pickle" },
-    "agent-room": { name: "메타 뮤즈", avatar: "🎼", cls: "muse", bubble: "bubble--muse" },
+  /* 네 비서 — 서버 item.agent 값이 열쇠입니다. */
+  var AGENTS = ["muse", "pickle", "claude-duet", "dot"];
+  var AGENT_META = {
+    muse: { name: "메타 뮤즈", short: "뮤즈", avatar: "🎼", cls: "muse", bubble: "bubble--muse" },
+    pickle: { name: "피클", short: "피클", avatar: "🥒", cls: "pickle", bubble: "bubble--pickle" },
+    "claude-duet": { name: "Claude Duet", short: "Duet", avatar: "🎭", cls: "duet", bubble: "bubble--duet" },
+    dot: { name: "ChatGPT Dot", short: "Dot", avatar: "🔵", cls: "dot", bubble: "bubble--dot" },
   };
+
+  /* 예전 항목(agent 필드 없음)을 위한 source → agent 대응 */
+  var SOURCE_AGENT = {
+    web: "muse",
+    "agent-room": "muse",
+    pickle: "pickle",
+    "claude-duet": "claude-duet",
+    dot: "dot",
+  };
+
+  var TARGETS = ["all", "muse", "pickle", "claude-duet", "dot"];
 
   var state = {
     session: null,
@@ -36,6 +52,7 @@
     target: "pickle",
     mode: "single",
     turns: 4,
+    agents: ["muse", "pickle"],
     roomItems: [],
     instructItems: [],
     hidden: new Set(),
@@ -76,8 +93,29 @@
     }
   }
 
-  function cleanTopic(text) {
-    return String(text || "").replace(MEETING_PREFIX, "").trim();
+  function agentKeyOf(item) {
+    if (!item) return "pickle";
+    if (item.agent && AGENT_META[item.agent]) return item.agent;
+    if (item.speaker && AGENT_META[item.speaker]) return item.speaker;
+    return SOURCE_AGENT[item.source] || "pickle";
+  }
+
+  function metaOf(item) {
+    return AGENT_META[agentKeyOf(item)] || AGENT_META.pickle;
+  }
+
+  function targetMeta(target) {
+    if (target === "all") return { name: "전체 4명", short: "전체", avatar: "👥", cls: "all" };
+    return AGENT_META[target] || AGENT_META.pickle;
+  }
+
+  function cleanTopic(text, isMeeting) {
+    var clean = String(text || "").replace(MEETING_PREFIX, "").trim();
+    if (isMeeting) {
+      var cut = clean.indexOf("\n\n");
+      if (cut >= 0) clean = clean.slice(0, cut).trim();
+    }
+    return clean;
   }
 
   function toast(message) {
@@ -152,6 +190,9 @@
         return res.text().then(function (text) {
           var detail = "";
           try { detail = JSON.parse(text).detail || ""; } catch (e) { detail = ""; }
+          if (typeof detail !== "string") {
+            try { detail = JSON.stringify(detail); } catch (e2) { detail = ""; }
+          }
           throw appError("api", detail || ("요청 실패 (" + res.status + ")"), res.status);
         });
       }
@@ -256,6 +297,8 @@
     $("#main-view").hidden = false;
     $("#who").textContent = (state.session && state.session.email) || "";
     setTab(state.tab || "instruct");
+    setTarget(state.target);
+    setParticipants(state.agents);
     setMode(state.mode);
     setTurns(state.turns);
     startTimers();
@@ -276,18 +319,87 @@
     else pollRoom();
   }
 
-  /* ── 받는 사람 / 모드 / 턴 ────────────────────────────── */
+  /* ── 받는 AI 선택 ─────────────────────────────────────── */
   function setTarget(target) {
-    state.target = target === "agent-room" ? "agent-room" : "pickle";
-    var buttons = document.querySelectorAll("#target-seg .seg__btn");
-    for (var i = 0; i < buttons.length; i += 1) {
-      buttons[i].classList.toggle("is-active", buttons[i].getAttribute("data-target") === state.target);
-    }
-    $("#instruct-input").placeholder = state.target === "pickle"
-      ? "피클 AI에게 한 번 묻습니다"
-      : "메타 뮤즈에게 한 번 묻습니다";
+    state.target = TARGETS.indexOf(target) >= 0 ? target : "pickle";
+    try { sessionStorage.setItem(KEY.target, state.target); } catch (e) { /* ignore */ }
+    renderTargets();
+    updateComposerHint();
   }
 
+  function renderTargets() {
+    var buttons = document.querySelectorAll("[data-target]");
+    for (var i = 0; i < buttons.length; i += 1) {
+      buttons[i].classList.toggle(
+        "is-active",
+        buttons[i].getAttribute("data-target") === state.target
+      );
+    }
+    var meta = targetMeta(state.target);
+    $("#instruct-input").placeholder = state.target === "all"
+      ? "네 비서에게 함께 묻습니다 (각자 따로 답합니다)"
+      : meta.name + "에게 한 번 묻습니다";
+  }
+
+  /* ── 자동 회의 참가자 ─────────────────────────────────── */
+  function normalizeAgents(list) {
+    var clean = [];
+    AGENTS.forEach(function (agent) {
+      if (list && list.indexOf(agent) >= 0) clean.push(agent);
+    });
+    return clean;
+  }
+
+  function setParticipants(list) {
+    var clean = normalizeAgents(list);
+    if (clean.length < 2) return false;
+    state.agents = clean;
+    try { sessionStorage.setItem(KEY.agents, JSON.stringify(clean)); } catch (e) { /* ignore */ }
+    renderParticipants();
+    updateComposerHint();
+    return true;
+  }
+
+  function toggleParticipant(agent) {
+    if (!AGENT_META[agent]) return;
+    var next = state.agents.slice();
+    var index = next.indexOf(agent);
+    if (index >= 0) {
+      if (next.length <= 2) {
+        toast("참가 AI는 두 명 이상이어야 해요");
+        return;
+      }
+      next.splice(index, 1);
+    } else {
+      next.push(agent);
+    }
+    setParticipants(next);
+  }
+
+  function renderParticipants() {
+    var buttons = document.querySelectorAll("#meeting-picks [data-agent]");
+    for (var i = 0; i < buttons.length; i += 1) {
+      buttons[i].classList.toggle(
+        "is-active",
+        state.agents.indexOf(buttons[i].getAttribute("data-agent")) >= 0
+      );
+    }
+    var presets = document.querySelectorAll("#meeting-presets [data-preset]");
+    var isPair = state.agents.length === 2 &&
+      state.agents.indexOf("muse") >= 0 && state.agents.indexOf("pickle") >= 0;
+    for (var j = 0; j < presets.length; j += 1) {
+      var key = presets[j].getAttribute("data-preset");
+      var active = (key === "pair" && isPair) || (key === "all" && state.agents.length === 4);
+      presets[j].classList.toggle("is-active", active);
+    }
+  }
+
+  function applyPreset(preset) {
+    if (preset === "all") setParticipants(AGENTS.slice());
+    else setParticipants(["muse", "pickle"]);
+  }
+
+  /* ── 모드 / 턴 ────────────────────────────────────────── */
   function setMode(mode) {
     state.mode = mode === "meeting" ? "meeting" : "single";
     try { sessionStorage.setItem(KEY.mode, state.mode); } catch (e) { /* ignore */ }
@@ -295,12 +407,15 @@
     for (var i = 0; i < buttons.length; i += 1) {
       buttons[i].classList.toggle("is-active", buttons[i].getAttribute("data-mode") === state.mode);
     }
+    $("#meeting-setup").hidden = state.mode !== "meeting";
     $("#turn-pills").hidden = state.mode !== "meeting";
+    $("#room-target-row").hidden = state.mode !== "single";
     updateComposerHint();
   }
 
   function setTurns(turns) {
-    var value = [4, 6, 8].indexOf(Number(turns)) >= 0 ? Number(turns) : 4;
+    var allowed = [4, 6, 8, 12];
+    var value = allowed.indexOf(Number(turns)) >= 0 ? Number(turns) : 4;
     state.turns = value;
     try { sessionStorage.setItem(KEY.turns, String(value)); } catch (e) { /* ignore */ }
     var pills = document.querySelectorAll("#turn-pills .pill");
@@ -310,15 +425,29 @@
     updateComposerHint();
   }
 
+  function agentNames(list) {
+    return list.map(function (agent) {
+      return (AGENT_META[agent] || { short: agent }).short;
+    }).join(" → ");
+  }
+
   function updateComposerHint() {
     var input = $("#room-input");
     var hint = $("#composer-hint");
+    if (!input || !hint) return;
     if (state.mode === "meeting") {
       input.placeholder = "회의 안건을 적어주세요 (" + state.turns + "턴)";
-      hint.textContent = "자동 회의 " + state.turns + "턴 · 피클 AI ↔ 메타 뮤즈가 번갈아 답합니다";
+      hint.textContent = "자동 회의 " + state.turns + "턴 · " +
+        state.agents.length + "명(" + agentNames(state.agents) + ")이 차례로 답합니다";
     } else {
-      input.placeholder = "피클 AI에게 물어보세요";
-      hint.textContent = "1회 질문 · 피클 AI가 답합니다";
+      if (state.target === "all") {
+        input.placeholder = "네 비서에게 함께 물어보세요";
+        hint.textContent = "1회 질문 · 네 비서가 각각 따로 답합니다";
+      } else {
+        var meta = targetMeta(state.target);
+        input.placeholder = meta.name + "에게 물어보세요";
+        hint.textContent = "1회 질문 · " + meta.name + "가 답합니다";
+      }
     }
   }
 
@@ -343,7 +472,7 @@
   /* ── 비서실 지시 ──────────────────────────────────────── */
   function isInstructItem(item) {
     if (item.meeting_id) return false;
-    return item.source === "pickle" || item.source === "agent-room";
+    return Boolean(item.agent ? AGENT_META[item.agent] : SOURCE_AGENT[item.source]);
   }
 
   function pollInstruct() {
@@ -362,6 +491,7 @@
       renderInstruct();
       var waiting = merged.filter(function (item) { return item.status === "pending"; }).length;
       setStatus("instruct", waiting);
+      renderPendingChips(merged);
     }).catch(function (err) {
       if (err.kind === "auth" || err.kind === "setup") return;
       setStatus("instruct", 0, "error");
@@ -384,7 +514,7 @@
   }
 
   function instructCard(item) {
-    var meta = SOURCE_META[item.source] || SOURCE_META.pickle;
+    var meta = metaOf(item);
     var card = el("article", "card");
     card.dataset.itemId = item.id;
 
@@ -394,13 +524,16 @@
     head.appendChild(el("span", "card__time", fmtTime(item.created_at)));
     card.appendChild(head);
 
-    card.appendChild(el("p", "card__q", cleanTopic(item.message)));
+    card.appendChild(el("p", "card__q", cleanTopic(item.message, false)));
 
     if (item.status === "done" && item.reply) {
-      card.appendChild(el("p", "card__a", String(item.reply).trim()));
+      var answer = el("div", "card__answer");
+      answer.appendChild(el("span", "card__who chip--" + meta.cls, meta.avatar + " " + meta.name));
+      answer.appendChild(el("p", "card__a", String(item.reply).trim()));
+      card.appendChild(answer);
       if (!item.acked && !state.acked.has(item.id)) observeForAck(card, item.id);
     } else {
-      card.appendChild(el("p", "card__pending", "답변을 기다려요"));
+      card.appendChild(el("p", "card__pending", meta.short + " 답변을 기다려요"));
     }
     return card;
   }
@@ -442,10 +575,12 @@
     $("#instruct-send").disabled = true;
     api("/api/muse-chat/send", {
       method: "POST",
-      body: { message: text, source: state.target, meeting_turns: 1 },
-    }).then(function () {
+      body: { message: text, target: state.target, meeting_turns: 1 },
+    }).then(function (data) {
       input.value = "";
       autoGrow(input);
+      var count = (data && data.count) || 1;
+      if (count > 1) toast(count + "명에게 보냈어요 · 각자 답합니다");
       return pollInstruct();
     }).catch(function (err) {
       toast(err.kind === "setup" ? "RELAY_URL이 설정되지 않았습니다" : (err.message || "보내지 못했어요"));
@@ -461,6 +596,7 @@
       state.roomItems = (data && data.items) || [];
       state.lastRoomAt = new Date().toISOString();
       renderRoom();
+      renderPendingChips(state.roomItems);
       setStatus("room", Number(data && data.pending) || 0);
     }).catch(function (err) {
       if (err.kind === "auth" || err.kind === "setup") return;
@@ -468,8 +604,28 @@
     });
   }
 
-  function responderOf(item) {
-    return item.source === "web" ? SOURCE_META.pickle : (SOURCE_META[item.source] || SOURCE_META.pickle);
+  /* 비서별 대기 현황 — 어느 AI가 아직 답하지 않았는지 */
+  function renderPendingChips(items) {
+    var box = $("#room-pending");
+    if (!box) return;
+    var counts = {};
+    (items || []).forEach(function (item) {
+      if (item.status !== "pending") return;
+      var key = agentKeyOf(item);
+      counts[key] = (counts[key] || 0) + 1;
+    });
+    box.textContent = "";
+    var any = false;
+    AGENTS.forEach(function (agent) {
+      if (!counts[agent]) return;
+      any = true;
+      var meta = AGENT_META[agent];
+      var chip = el("span", "pchip pchip--" + meta.cls);
+      chip.appendChild(el("span", "pchip__dot"));
+      chip.appendChild(document.createTextNode(meta.avatar + " " + meta.short + " " + counts[agent]));
+      box.appendChild(chip);
+    });
+    box.hidden = !any;
   }
 
   function renderRoom() {
@@ -496,11 +652,12 @@
       var isMeeting = Boolean(item.meeting_id);
       var turn = Number(item.turn_index || 1);
       var max = Number(item.max_turns || 1);
+      var meta = metaOf(item);
 
       if (isMeeting && turn >= 2) {
-        list.appendChild(meetingBadge(item, done, turn >= max));
+        list.appendChild(meetingBadge(item, meta, done, turn >= max));
         if (done && turn >= max && item.reply) {
-          list.appendChild(agentBubble(responderOf(item), String(item.reply).trim(), item.replied_at));
+          list.appendChild(agentBubble(meta, String(item.reply).trim(), item.replied_at));
         }
         continue;
       }
@@ -508,9 +665,9 @@
       /* 1턴(또는 1회 질문): 보낸 사람 = 나 */
       list.appendChild(userBubble(item, isMeeting ? { turn: turn, max: max } : null));
       if (done && item.reply) {
-        list.appendChild(agentBubble(responderOf(item), String(item.reply).trim(), item.replied_at));
+        list.appendChild(agentBubble(meta, String(item.reply).trim(), item.replied_at));
       } else if (!done) {
-        list.appendChild(typingBubble(responderOf(item)));
+        list.appendChild(typingBubble(meta));
       }
     }
 
@@ -527,9 +684,10 @@
     meta.appendChild(el("span", "msg__time", fmtTime(item.created_at)));
     body.appendChild(meta);
 
-    body.appendChild(el("div", "bubble bubble--user", cleanTopic(item.message)));
+    var text = cleanTopic(item.message, Boolean(item.meeting_id));
+    body.appendChild(el("div", "bubble bubble--user", text));
     wrap.appendChild(body);
-    wrap.appendChild(el("div", "avatar", SOURCE_META.web.avatar));
+    wrap.appendChild(el("div", "avatar", "🙋"));
     return wrap;
   }
 
@@ -560,15 +718,17 @@
     return wrap;
   }
 
-  function meetingBadge(item, done, final) {
-    var meta = responderOf(item);
-    var badge = el("div", "meeting-badge");
+  function meetingBadge(item, meta, done, final) {
+    var badge = el("div", "meeting-badge meeting-badge--" + meta.cls);
     var label;
     if (!done) label = "🤝 회의 " + item.turn_index + "/" + item.max_turns + " · " + meta.name + "에게 전달 중";
     else if (final) label = "🏁 회의 " + item.turn_index + "/" + item.max_turns + " · " + meta.name + " 최종 답변";
     else label = "🤝 회의 " + item.turn_index + "/" + item.max_turns + " · " + meta.name + " 답변 완료";
     badge.textContent = label;
-    badge.title = label;
+    var group = (item.participants || []).map(function (agent) {
+      return (AGENT_META[agent] || { name: agent }).name;
+    });
+    if (group.length) badge.title = label + " · 참가: " + group.join(", ");
     return badge;
   }
 
@@ -611,23 +771,31 @@
     var input = $("#room-input");
     var text = input.value.trim();
     if (!text) return;
-    var turns = state.mode === "meeting" ? state.turns : 1;
+    var isMeeting = state.mode === "meeting";
+    var turns = isMeeting ? state.turns : 1;
+    var body = { message: text, meeting_turns: turns };
+    if (isMeeting) {
+      if (state.agents.length < 2) { toast("참가 AI를 두 명 이상 골라 주세요"); return; }
+      body.participants = state.agents.slice();
+    } else {
+      body.target = state.target;
+    }
+
     state.sending = true;
     $("#room-send").disabled = true;
-    api("/api/muse-chat/send", {
-      method: "POST",
-      body: { message: text, source: "web", meeting_turns: turns },
-    }).then(function () {
-      input.value = "";
-      autoGrow(input);
-      if (turns > 1) toast("자동 회의 " + turns + "턴을 시작했어요");
-      return pollRoom();
-    }).catch(function (err) {
-      toast(err.kind === "setup" ? "RELAY_URL이 설정되지 않았습니다" : (err.message || "보내지 못했어요"));
-    }).then(function () {
-      state.sending = false;
-      $("#room-send").disabled = false;
-    });
+    api("/api/muse-chat/send", { method: "POST", body: body })
+      .then(function () {
+        input.value = "";
+        autoGrow(input);
+        if (isMeeting) toast("자동 회의 " + turns + "턴 시작 · 참가 " + state.agents.length + "명");
+        else if (state.target === "all") toast("네 비서에게 보냈어요");
+        return pollRoom();
+      }).catch(function (err) {
+        toast(err.kind === "setup" ? "RELAY_URL이 설정되지 않았습니다" : (err.message || "보내지 못했어요"));
+      }).then(function () {
+        state.sending = false;
+        $("#room-send").disabled = false;
+      });
   }
 
   /* ── 타이머 ───────────────────────────────────────────── */
@@ -679,14 +847,26 @@
       });
     }
 
-    document.querySelectorAll("#target-seg .seg__btn").forEach(function (button) {
-      button.addEventListener("click", function () { setTarget(button.getAttribute("data-target")); });
+    document.querySelectorAll("[data-target]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        setTarget(button.getAttribute("data-target"));
+      });
     });
     document.querySelectorAll("#mode-seg .seg__btn").forEach(function (button) {
       button.addEventListener("click", function () { setMode(button.getAttribute("data-mode")); });
     });
     document.querySelectorAll("#turn-pills .pill").forEach(function (button) {
       button.addEventListener("click", function () { setTurns(Number(button.getAttribute("data-turns"))); });
+    });
+    document.querySelectorAll("#meeting-picks [data-agent]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        toggleParticipant(button.getAttribute("data-agent"));
+      });
+    });
+    document.querySelectorAll("#meeting-presets [data-preset]").forEach(function (button) {
+      button.addEventListener("click", function () {
+        applyPreset(button.getAttribute("data-preset"));
+      });
     });
 
     $("#instruct-form").addEventListener("submit", sendInstruct);
@@ -709,9 +889,19 @@
     state.tab = sessionStorage.getItem(KEY.tab) === "room" ? "room" : "instruct";
     state.mode = sessionStorage.getItem(KEY.mode) === "meeting" ? "meeting" : "single";
     state.turns = Number(sessionStorage.getItem(KEY.turns)) || 4;
+    state.target = sessionStorage.getItem(KEY.target) || "pickle";
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(KEY.agents) || "null");
+      if (Array.isArray(saved)) state.agents = normalizeAgents(saved);
+    } catch (e) { /* ignore */ }
+    if (state.agents.length < 2) state.agents = ["muse", "pickle"];
+
     loadHidden();
     bind();
-    setTarget("pickle");
+    setTarget(state.target);
+    setParticipants(state.agents);
+    setMode(state.mode);
+    setTurns(state.turns);
     updateComposerHint();
 
     state.session = readSession();

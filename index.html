@@ -17,7 +17,7 @@
       <div class="login__card">
         <div class="login__mark" aria-hidden="true">🗂️</div>
         <h1 class="login__title">AI 비서실</h1>
-        <p class="login__sub">비서실 지시 · 에이전트 채팅방</p>
+        <p class="login__sub">피클 · 메타 뮤즈 · Claude Duet · ChatGPT Dot</p>
         <div class="login__button" id="gsi-button"></div>
         <p class="login__note" id="login-note" hidden></p>
         <p class="login__hint">허용된 구글 계정으로만 열립니다</p>
@@ -42,24 +42,27 @@
       <!-- 탭 1: 비서실 지시 -->
       <section class="panel" id="panel-instruct" role="tabpanel">
         <div class="panel__top">
-          <div class="target">
-            <span class="target__label">받는 사람</span>
-            <div class="seg" id="target-seg">
-              <button class="seg__btn is-active" type="button" data-target="pickle">🥒 피클 AI</button>
-              <button class="seg__btn" type="button" data-target="agent-room">🎼 메타 뮤즈</button>
-            </div>
-          </div>
+          <span class="target__label">받는 AI</span>
           <div class="statusbar" id="instruct-status"><span class="dot"></span><span id="instruct-status-text">대기 중</span></div>
+        </div>
+        <div class="targetbar">
+          <div class="picks" id="target-picks">
+            <button class="pick" type="button" data-target="all">👥 전체</button>
+            <button class="pick" type="button" data-target="muse">🎼 뮤즈</button>
+            <button class="pick is-active" type="button" data-target="pickle">🥒 피클</button>
+            <button class="pick" type="button" data-target="claude-duet">🎭 Duet</button>
+            <button class="pick" type="button" data-target="dot">🔵 Dot</button>
+          </div>
         </div>
 
         <div class="scroll" id="instruct-list"></div>
 
         <form class="composer composer--plain" id="instruct-form">
           <div class="composer__row">
-            <textarea id="instruct-input" rows="2" placeholder="한 번 묻고 한 번 답합니다" enterkeyhint="send"></textarea>
+            <textarea id="instruct-input" rows="2" placeholder="피클에게 한 번 묻고 한 번 답합니다" enterkeyhint="send"></textarea>
             <button class="send" id="instruct-send" type="submit" aria-label="보내기">보내기</button>
           </div>
-          <p class="composer__hint" id="instruct-hint">1회 질문 · 답변이 오면 자동으로 확인 처리합니다</p>
+          <p class="composer__hint" id="instruct-hint">1회 질문 · 고른 AI 한 명이 답합니다 (전체 = 네 명 각자)</p>
         </form>
       </section>
 
@@ -73,6 +76,8 @@
           </div>
         </div>
 
+        <div class="pending-row" id="room-pending" hidden></div>
+
         <div class="scroll chat" id="room-list" aria-live="polite"></div>
 
         <div class="composer">
@@ -81,17 +86,56 @@
               <button class="seg__btn is-active" type="button" data-mode="single">💬 1회 질문</button>
               <button class="seg__btn" type="button" data-mode="meeting">🤝 자동 회의</button>
             </div>
-            <div class="pills" id="turn-pills" hidden>
-              <button class="pill is-active" type="button" data-turns="4">4턴</button>
-              <button class="pill" type="button" data-turns="6">6턴</button>
-              <button class="pill" type="button" data-turns="8">8턴</button>
+          </div>
+
+          <!-- 1회 질문: 받는 AI -->
+          <div class="setup" id="room-target-row">
+            <div class="setup__row">
+              <span class="setup__label">받는 AI</span>
+              <div class="picks">
+                <button class="pick" type="button" data-target="all">👥 전체</button>
+                <button class="pick" type="button" data-target="muse">🎼 뮤즈</button>
+                <button class="pick is-active" type="button" data-target="pickle">🥒 피클</button>
+                <button class="pick" type="button" data-target="claude-duet">🎭 Duet</button>
+                <button class="pick" type="button" data-target="dot">🔵 Dot</button>
+              </div>
             </div>
           </div>
+
+          <!-- 자동 회의: 참가 AI · 턴 수 -->
+          <div class="setup" id="meeting-setup" hidden>
+            <div class="setup__row">
+              <span class="setup__label">참가</span>
+              <div class="picks" id="meeting-picks">
+                <button class="pick is-active" type="button" data-agent="muse">🎼 뮤즈</button>
+                <button class="pick is-active" type="button" data-agent="pickle">🥒 피클</button>
+                <button class="pick" type="button" data-agent="claude-duet">🎭 Duet</button>
+                <button class="pick" type="button" data-agent="dot">🔵 Dot</button>
+              </div>
+            </div>
+            <div class="setup__row">
+              <span class="setup__label">프리셋</span>
+              <div class="pills" id="meeting-presets">
+                <button class="pill is-active" type="button" data-preset="pair">2인 피클·뮤즈</button>
+                <button class="pill" type="button" data-preset="all">4인 전체</button>
+              </div>
+            </div>
+            <div class="setup__row">
+              <span class="setup__label">턴</span>
+              <div class="pills" id="turn-pills">
+                <button class="pill is-active" type="button" data-turns="4">4턴</button>
+                <button class="pill" type="button" data-turns="6">6턴</button>
+                <button class="pill" type="button" data-turns="8">8턴</button>
+                <button class="pill" type="button" data-turns="12">12턴</button>
+              </div>
+            </div>
+          </div>
+
           <form class="composer__row" id="room-form">
-            <textarea id="room-input" rows="2" placeholder="피클 AI에게 물어보세요" enterkeyhint="send"></textarea>
+            <textarea id="room-input" rows="2" placeholder="피클에게 물어보세요" enterkeyhint="send"></textarea>
             <button class="send" id="room-send" type="submit" aria-label="보내기">보내기</button>
           </form>
-          <p class="composer__hint" id="composer-hint">1회 질문 · 피클 AI가 답합니다</p>
+          <p class="composer__hint" id="composer-hint">1회 질문 · 피클이 답합니다</p>
         </div>
       </section>
     </section>
