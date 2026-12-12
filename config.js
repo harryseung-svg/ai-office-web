@@ -8,6 +8,6 @@
  * 두 값을 채워 커밋하면 GitHub Pages에 반영됩니다.
  */
 window.APP_CONFIG = {
-  GOOGLE_CLIENT_ID: "YOUR_GOOGLE_CLIENT_ID",
-  RELAY_URL: "YOUR_RENDER_URL",
+  GOOGLE_CLIENT_ID: "50423055743-t93rivabgdfmrr5an05un132c0uppjsr.apps.googleusercontent.com",
+  RELAY_URL: "https://ai-office-relay-znci.onrender.com",
 };
