@@ -1,8 +1,8 @@
-/* AI 비서실 — 앱 로직 (4인 통합 비서실 · 피클 / 메타 뮤즈 / Claude Duet / ChatGPT Dot)
+/* AI 비서실 — 앱 로직 (5인 통합 비서실 · 피클 / 메타 뮤즈 / Claude Duet / ChatGPT Dot / Foresco Chief)
  *
  * · 구글 로그인(GSI) → 24시간 세션 토큰은 sessionStorage에만 저장
- * · 비서실 지시 : 25초 폴링, 화면에 보이면 자동 확인(ack), 받는 AI 선택(전체·뮤즈·피클·Duet·Dot)
- * · 에이전트 채팅방 : 28초 피드 동기화, 4인 말풍선·색 배지, 자동 회의 참가자·턴 선택
+ * · 비서실 지시 : 25초 폴링, 화면에 보이면 자동 확인(ack), 받는 AI 선택(전체·뮤즈·피클·Duet·Dot·Chief)
+ * · 에이전트 채팅방 : 28초 피드 동기화, 5인 말풍선·색 배지, 자동 회의 참가자·턴 선택
  */
 (function () {
   "use strict";
@@ -26,13 +26,14 @@
   /* 자동 회의 1턴 말풍선에서 "[자동 회의 1/4] 주제:" 접두를 떼어냅니다. */
   var MEETING_PREFIX = /^\s*\[자동 회의\s*\d+\s*\/\s*\d+\]\s*(?:주제\s*[:：])?\s*/;
 
-  /* 네 비서 — 서버 item.agent 값이 열쇠입니다. */
-  var AGENTS = ["muse", "pickle", "claude-duet", "dot"];
+  /* 다섯 비서 — 서버 item.agent 값이 열쇠입니다. */
+  var AGENTS = ["muse", "pickle", "claude-duet", "dot", "foresco-chief"];
   var AGENT_META = {
     muse: { name: "메타 뮤즈", short: "뮤즈", avatar: "🎼", cls: "muse", bubble: "bubble--muse" },
     pickle: { name: "피클", short: "피클", avatar: "🥒", cls: "pickle", bubble: "bubble--pickle" },
     "claude-duet": { name: "Claude Duet", short: "Duet", avatar: "🎭", cls: "duet", bubble: "bubble--duet" },
     dot: { name: "ChatGPT Dot", short: "Dot", avatar: "🔵", cls: "dot", bubble: "bubble--dot" },
+    "foresco-chief": { name: "Foresco Chief", short: "Chief", avatar: "🌲", cls: "chief", bubble: "bubble--chief" },
   };
 
   /* 예전 항목(agent 필드 없음)을 위한 source → agent 대응 */
@@ -42,9 +43,10 @@
     pickle: "pickle",
     "claude-duet": "claude-duet",
     dot: "dot",
+    "foresco-chief": "foresco-chief",
   };
 
-  var TARGETS = ["all", "muse", "pickle", "claude-duet", "dot"];
+  var TARGETS = ["all", "muse", "pickle", "claude-duet", "dot", "foresco-chief"];
 
   var state = {
     session: null,
@@ -105,7 +107,7 @@
   }
 
   function targetMeta(target) {
-    if (target === "all") return { name: "전체 4명", short: "전체", avatar: "👥", cls: "all" };
+    if (target === "all") return { name: "전체 5명", short: "전체", avatar: "👥", cls: "all" };
     return AGENT_META[target] || AGENT_META.pickle;
   }
 
@@ -337,7 +339,7 @@
     }
     var meta = targetMeta(state.target);
     $("#instruct-input").placeholder = state.target === "all"
-      ? "네 비서에게 함께 묻습니다 (각자 따로 답합니다)"
+      ? "다섯 비서에게 함께 묻습니다 (각자 따로 답합니다)"
       : meta.name + "에게 한 번 묻습니다";
   }
 
@@ -389,7 +391,7 @@
       state.agents.indexOf("muse") >= 0 && state.agents.indexOf("pickle") >= 0;
     for (var j = 0; j < presets.length; j += 1) {
       var key = presets[j].getAttribute("data-preset");
-      var active = (key === "pair" && isPair) || (key === "all" && state.agents.length === 4);
+      var active = (key === "pair" && isPair) || (key === "all" && state.agents.length === AGENTS.length);
       presets[j].classList.toggle("is-active", active);
     }
   }
@@ -453,8 +455,8 @@
         state.agents.length + "명(" + agentNames(state.agents) + ")이 차례로 답합니다";
     } else {
       if (state.target === "all") {
-        input.placeholder = "네 비서에게 함께 물어보세요";
-        hint.textContent = "1회 질문 · 네 비서가 각각 따로 답합니다";
+        input.placeholder = "다섯 비서에게 함께 물어보세요";
+        hint.textContent = "1회 질문 · 다섯 비서가 각각 따로 답합니다";
       } else {
         var meta = targetMeta(state.target);
         input.placeholder = meta.name + "에게 물어보세요";
@@ -800,7 +802,7 @@
         input.value = "";
         autoGrow(input);
         if (isMeeting) toast("자동 회의 " + turns + "턴 시작 · 참가 " + state.agents.length + "명");
-        else if (state.target === "all") toast("네 비서에게 보냈어요");
+        else if (state.target === "all") toast("다섯 비서에게 보냈어요");
         return pollRoom();
       }).catch(function (err) {
         toast(err.kind === "setup" ? "RELAY_URL이 설정되지 않았습니다" : (err.message || "보내지 못했어요"));

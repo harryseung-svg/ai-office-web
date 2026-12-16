@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f5f6f8" />
   <title>AI 비서실</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%82%EF%B8%8F%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css?v=20261213a" />
+  <link rel="stylesheet" href="styles.css?v=20261216a" />
 </head>
 <body>
   <div class="app" id="app">
@@ -17,7 +17,7 @@
       <div class="login__card">
         <div class="login__mark" aria-hidden="true">🗂️</div>
         <h1 class="login__title">AI 비서실</h1>
-        <p class="login__sub">피클 · 메타 뮤즈 · Claude Duet · ChatGPT Dot</p>
+        <p class="login__sub">피클 · 메타 뮤즈 · Claude Duet · ChatGPT Dot · Foresco Chief</p>
         <div class="login__button" id="gsi-button"></div>
         <p class="login__note" id="login-note" hidden></p>
         <p class="login__hint">허용된 구글 계정으로만 열립니다</p>
@@ -52,6 +52,7 @@
             <button class="pick is-active" type="button" data-target="pickle">🥒 피클</button>
             <button class="pick" type="button" data-target="claude-duet">🎭 Duet</button>
             <button class="pick" type="button" data-target="dot">🔵 Dot</button>
+            <button class="pick" type="button" data-target="foresco-chief">🌲 Chief</button>
           </div>
         </div>
 
@@ -62,7 +63,7 @@
             <textarea id="instruct-input" rows="2" placeholder="피클에게 한 번 묻고 한 번 답합니다" enterkeyhint="send"></textarea>
             <button class="send" id="instruct-send" type="submit" aria-label="보내기">보내기</button>
           </div>
-          <p class="composer__hint" id="instruct-hint">1회 질문 · 고른 AI 한 명이 답합니다 (전체 = 네 명 각자)</p>
+          <p class="composer__hint" id="instruct-hint">1회 질문 · 고른 AI 한 명이 답합니다 (전체 = 다섯 명 각자)</p>
         </form>
       </section>
 
@@ -98,6 +99,7 @@
                 <button class="pick is-active" type="button" data-target="pickle">🥒 피클</button>
                 <button class="pick" type="button" data-target="claude-duet">🎭 Duet</button>
                 <button class="pick" type="button" data-target="dot">🔵 Dot</button>
+                <button class="pick" type="button" data-target="foresco-chief">🌲 Chief</button>
               </div>
             </div>
           </div>
@@ -111,13 +113,14 @@
                 <button class="pick is-active" type="button" data-agent="pickle">🥒 피클</button>
                 <button class="pick" type="button" data-agent="claude-duet">🎭 Duet</button>
                 <button class="pick" type="button" data-agent="dot">🔵 Dot</button>
+                <button class="pick" type="button" data-agent="foresco-chief">🌲 Chief</button>
               </div>
             </div>
             <div class="setup__row">
               <span class="setup__label">프리셋</span>
               <div class="pills" id="meeting-presets">
                 <button class="pill is-active" type="button" data-preset="pair">2인 피클·뮤즈</button>
-                <button class="pill" type="button" data-preset="all">4인 전체</button>
+                <button class="pill" type="button" data-preset="all">5인 전체</button>
               </div>
             </div>
             <div class="setup__row">
@@ -143,8 +146,8 @@
     <div class="toast" id="toast" hidden></div>
   </div>
 
-  <script src="config.js?v=20261213a"></script>
+  <script src="config.js?v=20261216a"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=20261213a"></script>
+  <script src="app.js?v=20261216a"></script>
 </body>
 </html>

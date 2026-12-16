@@ -12,6 +12,8 @@
   --duet-line: #f5c19f;
   --dot: #dbeaff;
   --dot-line: #a6cbf3;
+  --chief: #ffe0eb;
+  --chief-line: #f3b6cd;
   --bg: #f5f6f8;
   --surface: #ffffff;
   --ink: #191b1f;
@@ -229,6 +231,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pick[data-agent="claude-duet"].is-active { background: var(--duet); border-color: var(--duet-line); color: #8a4118; }
 .pick[data-target="dot"].is-active,
 .pick[data-agent="dot"].is-active { background: var(--dot); border-color: var(--dot-line); color: #14497e; }
+.pick[data-target="foresco-chief"].is-active,
+.pick[data-agent="foresco-chief"].is-active { background: var(--chief); border-color: var(--chief-line); color: #7a2148; }
 
 .setup { display: flex; flex-direction: column; gap: 6px; }
 
@@ -255,6 +259,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .pchip--pickle { background: var(--mint); border-color: var(--mint-line); color: #10623f; }
 .pchip--duet { background: var(--duet); border-color: var(--duet-line); color: #8a4118; }
 .pchip--dot { background: var(--dot); border-color: var(--dot-line); color: #14497e; }
+.pchip--chief { background: var(--chief); border-color: var(--chief-line); color: #7a2148; }
 
 .seg {
   display: inline-flex;
@@ -304,6 +309,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chip--muse { background: var(--muse); color: #4b3390; }
 .chip--duet { background: var(--duet); color: #8a4118; }
 .chip--dot { background: var(--dot); color: #14497e; }
+.chip--chief { background: var(--chief); color: #7a2148; }
 .chip--all { background: #eceef2; color: #333a45; }
 
 .card__time { font-size: 11px; color: var(--ink-faint); }
@@ -383,6 +389,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .bubble--muse { background: var(--muse); color: #2c2350; border-color: var(--muse-line); border-bottom-left-radius: 6px; }
 .bubble--duet { background: var(--duet); color: #4a2410; border-color: var(--duet-line); border-bottom-left-radius: 6px; }
 .bubble--dot { background: var(--dot); color: #10304f; border-color: var(--dot-line); border-bottom-left-radius: 6px; }
+.bubble--chief { background: var(--chief); color: #52132f; border-color: var(--chief-line); border-bottom-left-radius: 6px; }
 
 .msg__meta { display: flex; gap: 6px; align-items: center; padding: 0 4px; }
 .msg__time { font-size: 10.5px; color: var(--ink-faint); }
@@ -422,6 +429,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .meeting-badge--pickle { border-color: var(--mint-line); }
 .meeting-badge--duet { border-color: var(--duet-line); }
 .meeting-badge--dot { border-color: var(--dot-line); }
+.meeting-badge--chief { border-color: var(--chief-line); }
 
 /* ── 입력창 ────────────────────────────────────────────── */
 .composer {
@@ -566,18 +574,22 @@ select:focus {
     --duet-line: #6b4326;
     --dot: #16283d;
     --dot-line: #2f5075;
+    --chief: #3d1c2b;
+    --chief-line: #6e3650;
   }
   .bubble--user { color: #21200a; }
   .bubble--pickle { color: #dff6ea; }
   .bubble--muse { color: #eae3ff; }
   .bubble--duet { color: #ffe4d1; }
   .bubble--dot { color: #dcecff; }
+  .bubble--chief { color: #ffd9e8; }
   .seg { background: #23262e; }
   .chip { background: #23262e; color: #cfd5df; }
   .chip--pickle { background: var(--mint); color: #dff6ea; }
   .chip--muse { background: var(--muse); color: #eae3ff; }
   .chip--duet { background: var(--duet); color: #ffe4d1; }
   .chip--dot { background: var(--dot); color: #dcecff; }
+  .chip--chief { background: var(--chief); color: #ffd9e8; }
   .card__who { background: #23262e; color: #cfd5df; }
   .card__a { color: #dfe4ec; }
   .pick { background: #1d2027; }
@@ -591,10 +603,13 @@ select:focus {
   .pick[data-agent="claude-duet"].is-active { background: var(--duet); color: #ffe4d1; }
   .pick[data-target="dot"].is-active,
   .pick[data-agent="dot"].is-active { background: var(--dot); color: #dcecff; }
+  .pick[data-target="foresco-chief"].is-active,
+  .pick[data-agent="foresco-chief"].is-active { background: var(--chief); color: #ffd9e8; }
   .pchip--muse { background: var(--muse); color: #eae3ff; }
   .pchip--pickle { background: var(--mint); color: #dff6ea; }
   .pchip--duet { background: var(--duet); color: #ffe4d1; }
   .pchip--dot { background: var(--dot); color: #dcecff; }
+  .pchip--chief { background: var(--chief); color: #ffd9e8; }
   .meeting-badge { background: #23262e; }
   .meeting-chip { background: #3a2f0a; color: #ffe082; }
   .pill.is-active { background: #3a2f0a; color: #ffe082; border-color: #6b570f; }
