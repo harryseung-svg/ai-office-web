@@ -3,6 +3,7 @@
  * · 구글 로그인(GSI) → 24시간 세션 토큰은 sessionStorage에만 저장
  * · 비서실 지시 : 25초 폴링, 화면에 보이면 자동 확인(ack), 받는 AI 선택(전체·뮤즈·피클·Duet·Dot·Chief)
  * · 에이전트 채팅방 : 28초 피드 동기화, 5인 말풍선·색 배지, 자동 회의 참가자·턴 선택
+ * · 토큰·비용 : GET /api/usage — 일별/월별/누적, 비서별/모델별, 미확인 배지, 월 $20 상한 게이지
  */
 (function () {
   "use strict";
@@ -19,9 +20,10 @@
     target: "aiOffice.target",
     agents: "aiOffice.agents",
     hidden: "aiOffice.hidden",
+    usagePeriod: "aiOffice.usagePeriod",
   };
 
-  var POLL = { instruct: 25000, room: 28000 };
+  var POLL = { instruct: 25000, room: 28000, usage: 60000 };
 
   /* 자동 회의 1턴 말풍선에서 "[자동 회의 1/4] 주제:" 접두를 떼어냅니다. */
   var MEETING_PREFIX = /^\s*\[자동 회의\s*\d+\s*\/\s*\d+\]\s*(?:주제\s*[:：])?\s*/;
@@ -59,10 +61,13 @@
     instructItems: [],
     hidden: new Set(),
     acked: new Set(),
-    timers: { instruct: null, room: null },
+    timers: { instruct: null, room: null, usage: null },
     observer: null,
     lastRoomAt: null,
     lastInstructAt: null,
+    usage: null,
+    usagePeriod: "daily",
+    usageAt: null,
     sending: false,
   };
 
@@ -307,7 +312,7 @@
   }
 
   function setTab(tab) {
-    state.tab = tab === "room" ? "room" : "instruct";
+    state.tab = (tab === "room" || tab === "usage") ? tab : "instruct";
     try { sessionStorage.setItem(KEY.tab, state.tab); } catch (e) { /* ignore */ }
     var buttons = document.querySelectorAll(".tabs__btn");
     for (var i = 0; i < buttons.length; i += 1) {
@@ -317,8 +322,10 @@
     }
     $("#panel-instruct").hidden = state.tab !== "instruct";
     $("#panel-room").hidden = state.tab !== "room";
+    $("#panel-usage").hidden = state.tab !== "usage";
     if (state.tab === "instruct") pollInstruct();
-    else pollRoom();
+    else if (state.tab === "room") pollRoom();
+    else pollUsage();
   }
 
   /* ── 받는 AI 선택 ─────────────────────────────────────── */
@@ -812,12 +819,396 @@
       });
   }
 
+  /* ── 토큰 · 비용 통합관리 ─────────────────────────────── */
+  var USAGE_PERIODS = ["daily", "monthly", "cumulative"];
+
+  function isUnknown(v) {
+    return v === null || v === undefined || (typeof v === "number" && !isFinite(v));
+  }
+
+  function unverifiedBadge(text) {
+    return el("span", "unverified", text || "미확인");
+  }
+
+  function fmtInt(v) {
+    if (isUnknown(v)) return null;
+    try { return Number(v).toLocaleString("ko-KR"); } catch (e) { return String(v); }
+  }
+
+  function fmtUsd(v) {
+    if (isUnknown(v)) return null;
+    var n = Number(v);
+    if (!n) return "$0.00";
+    if (Math.abs(n) < 0.01) return "$" + n.toFixed(4);
+    return "$" + n.toFixed(2);
+  }
+
+  function emptyUsageTotals() {
+    return {
+      input_tokens: null, output_tokens: null,
+      cache_read_tokens: null, cache_write_tokens: null,
+      total_tokens: null, cost_usd: null,
+      payg_api_usd: null, subscription_usd: null,
+      unverified: true,
+    };
+  }
+
+  function setUsagePeriod(period) {
+    state.usagePeriod = USAGE_PERIODS.indexOf(period) >= 0 ? period : "daily";
+    try { sessionStorage.setItem(KEY.usagePeriod, state.usagePeriod); } catch (e) { /* ignore */ }
+    var buttons = document.querySelectorAll("#usage-period-seg .seg__btn");
+    for (var i = 0; i < buttons.length; i += 1) {
+      buttons[i].classList.toggle(
+        "is-active",
+        buttons[i].getAttribute("data-period") === state.usagePeriod
+      );
+    }
+    if (state.usage) renderUsage();
+  }
+
+  function setUsageStatus(kind, text) {
+    var bar = $("#usage-status");
+    var label = $("#usage-status-text");
+    if (!bar || !label) return;
+    bar.classList.remove("is-live", "is-error");
+    if (kind === "error") bar.classList.add("is-error");
+    else bar.classList.add("is-live");
+    label.textContent = text;
+  }
+
+  function pollUsage() {
+    return api("/api/usage").then(function (data) {
+      state.usage = data || null;
+      state.usageAt = new Date().toISOString();
+      renderUsage();
+      setUsageStatus("live", "토큰·비용 동기화 · " + fmtTime(state.usageAt));
+    }).catch(function (err) {
+      if (err.kind === "auth" || err.kind === "setup") return;
+      setUsageStatus("error", "연결이 끊겼어요 · 다시 시도합니다");
+    });
+  }
+
+  function usageViewForPeriod(data) {
+    var period = state.usagePeriod;
+    if (period === "daily") {
+      var daily = data.daily || [];
+      var latest = daily.length ? daily[daily.length - 1] : null;
+      return {
+        totals: latest ? latest.totals : emptyUsageTotals(),
+        label: latest ? (latest.date + " (KST)") : "기록 없음",
+      };
+    }
+    if (period === "monthly") {
+      var monthly = data.monthly || [];
+      var latestMonth = monthly.length ? monthly[monthly.length - 1] : null;
+      return {
+        totals: latestMonth ? latestMonth.totals : emptyUsageTotals(),
+        label: latestMonth ? (latestMonth.month + " (KST)") : "기록 없음",
+      };
+    }
+    var cum = data.cumulative || {};
+    var from = cum.from || data.tracking_start || "—";
+    var to = cum.to || "—";
+    return {
+      totals: cum.totals || emptyUsageTotals(),
+      label: from + " ~ " + to,
+    };
+  }
+
+  function renderUsageBudget(budget) {
+    budget = budget || {};
+    var cap = Number(budget.monthly_cap_usd || 20);
+    var warn = Number(budget.warn_threshold_usd || 16);
+    var payg = isUnknown(budget.current_month_payg_usd) ? null : Number(budget.current_month_payg_usd);
+    var percent = isUnknown(budget.percent) ? null : Number(budget.percent);
+    var status = budget.status || "ok";
+
+    var gauge = $("#usage-gauge");
+    var fill = $("#usage-gauge-fill");
+    gauge.classList.remove("is-warn", "is-exceeded");
+    if (status === "warn") gauge.classList.add("is-warn");
+    if (status === "exceeded") gauge.classList.add("is-exceeded");
+    var width = percent === null ? 0 : Math.max(0, Math.min(100, percent));
+    fill.style.width = width + "%";
+    gauge.setAttribute("aria-valuenow", String(Math.round(width)));
+
+    $("#usage-budget-sub").textContent =
+      (budget.month || budget.current_month || "") + " · 상한 $" + cap.toFixed(2) +
+      " · 경고 $" + warn.toFixed(2);
+
+    var paygNode = $("#usage-payg");
+    paygNode.textContent = "";
+    if (payg === null) paygNode.appendChild(unverifiedBadge("미확인"));
+    else paygNode.textContent = fmtUsd(payg);
+    $("#usage-remaining").textContent = isUnknown(budget.remaining_usd) ? "—" : fmtUsd(budget.remaining_usd);
+    $("#usage-percent").textContent = percent === null ? "—" : percent.toFixed(1) + "%";
+
+    var banner = $("#usage-banner");
+    banner.classList.remove("is-warn", "is-exceeded");
+    if (status === "exceeded") {
+      banner.hidden = false;
+      banner.classList.add("is-exceeded");
+      banner.textContent = "⛔ 월 추가 API 비용 $" + cap.toFixed(2) + " 상한 도달 — 추가 API 호출 중단 상태입니다.";
+    } else if (status === "warn") {
+      banner.hidden = false;
+      banner.classList.add("is-warn");
+      banner.textContent = "⚠️ 월 추가 API 비용이 80% ($" + warn.toFixed(2) + ")를 넘었습니다. 남은 한도 " +
+        (isUnknown(budget.remaining_usd) ? "—" : fmtUsd(budget.remaining_usd)) + ".";
+    } else {
+      banner.hidden = true;
+      banner.textContent = "";
+    }
+
+    $("#usage-budget-message").textContent =
+      budget.message || (status === "ok" ? "한도 내" : "");
+  }
+
+  function kpiCard(label, value, sub, unknown) {
+    var box = el("div", "usage-kpi");
+    box.appendChild(el("span", "usage-kpi__label", label));
+    var val = el("span", "usage-kpi__value");
+    if (unknown || isUnknown(value)) val.appendChild(unverifiedBadge("미확인"));
+    else val.textContent = value;
+    box.appendChild(val);
+    if (sub) box.appendChild(el("span", "usage-kpi__sub", sub));
+    return box;
+  }
+
+  function renderUsageKpis(totals, label) {
+    var box = $("#usage-kpis");
+    box.textContent = "";
+    var t = totals || {};
+    $("#usage-period-sub").textContent = label || "";
+
+    var cacheUnknown = isUnknown(t.cache_read_tokens) && isUnknown(t.cache_write_tokens);
+    var cacheTotal = cacheUnknown
+      ? null
+      : (Number(t.cache_read_tokens || 0) + Number(t.cache_write_tokens || 0));
+    var cacheSub = "읽기 " + (isUnknown(t.cache_read_tokens) ? "미확인" : fmtInt(t.cache_read_tokens)) +
+      " · 쓰기 " + (isUnknown(t.cache_write_tokens) ? "미확인" : fmtInt(t.cache_write_tokens));
+
+    box.appendChild(kpiCard("입력 토큰", fmtInt(t.input_tokens), null, isUnknown(t.input_tokens)));
+    box.appendChild(kpiCard("출력 토큰", fmtInt(t.output_tokens), null, isUnknown(t.output_tokens)));
+    box.appendChild(kpiCard("캐시 토큰", fmtInt(cacheTotal), cacheSub, cacheUnknown));
+    box.appendChild(kpiCard("총 토큰", fmtInt(t.total_tokens), null, isUnknown(t.total_tokens)));
+    box.appendChild(kpiCard("API 종량제 비용", fmtUsd(t.payg_api_usd), null, isUnknown(t.payg_api_usd)));
+    box.appendChild(kpiCard("구독료", fmtUsd(t.subscription_usd), "확인된 구독만", isUnknown(t.subscription_usd)));
+  }
+
+  function usageTable(headers) {
+    var table = document.createElement("table");
+    table.className = "usage-table";
+    var thead = document.createElement("thead");
+    var tr = document.createElement("tr");
+    for (var i = 0; i < headers.length; i += 1) tr.appendChild(el("th", null, headers[i]));
+    thead.appendChild(tr);
+    table.appendChild(thead);
+    var tbody = document.createElement("tbody");
+    table.appendChild(tbody);
+    return { table: table, tbody: tbody };
+  }
+
+  function appendUsageRow(tbody, cells) {
+    var tr = document.createElement("tr");
+    for (var i = 0; i < cells.length; i += 1) {
+      var c = cells[i];
+      if (c && c.nodeType) tr.appendChild(c);
+      else tr.appendChild(el("td", null, c === null || c === undefined ? "" : String(c)));
+    }
+    tbody.appendChild(tr);
+  }
+
+  function usageFirstCell(name, sub) {
+    var td = el("td");
+    td.appendChild(document.createTextNode(name));
+    if (sub) td.appendChild(el("span", "usage-sub", sub));
+    return td;
+  }
+
+  function usageValueCell(value, formatter) {
+    var td = el("td");
+    if (isUnknown(value)) td.appendChild(unverifiedBadge("미확인"));
+    else td.textContent = formatter ? formatter(value) : String(value);
+    return td;
+  }
+
+  function billingLabel(type) {
+    if (type === "payg_api") return "API 종량제";
+    if (type === "subscription") return "구독제";
+    if (type === "free") return "무료";
+    return "미확인";
+  }
+
+  function costCell(row) {
+    var td = el("td");
+    var parts = [];
+    var types = row.billing_types || [];
+    if (!isUnknown(row.subscription_usd) &&
+        (row.subscription_usd > 0 || row.billing_type === "subscription" || types.indexOf("subscription") >= 0)) {
+      parts.push("구독 " + fmtUsd(row.subscription_usd));
+    }
+    if (row.billing_type === "free") {
+      parts.push("무료 $0.00");
+    } else if (!isUnknown(row.payg_api_usd) &&
+        (row.payg_api_usd > 0 || row.billing_type === "payg_api" || types.indexOf("payg_api") >= 0)) {
+      parts.push("API " + fmtUsd(row.payg_api_usd));
+    }
+    if (!parts.length) td.appendChild(unverifiedBadge("미확인"));
+    else td.textContent = parts.join(" · ");
+    if (!isUnknown(row.unverified_fields) && row.unverified) {
+      td.title = "미확인 항목: " + (row.unverified_fields || []).join(", ");
+    }
+    return td;
+  }
+
+  function statusCell(row) {
+    var td = el("td");
+    if (row.unverified) td.appendChild(unverifiedBadge("미확인"));
+    else td.textContent = "확인";
+    return td;
+  }
+
+  function renderUsageAgents(rows) {
+    var box = $("#usage-agents");
+    box.textContent = "";
+    var built = usageTable(["비서", "과금", "모델", "입력", "출력", "캐시 R", "캐시 W", "총 토큰", "비용", "한도", "상태"]);
+    for (var i = 0; i < rows.length; i += 1) {
+      var row = rows[i];
+      var meta = AGENT_META[row.agent] || { avatar: "🤖", name: row.display || row.agent };
+      var models = (row.models || []).filter(function (m) { return m; });
+      var modelText = models.length ? models.join(", ") : (row.total_tokens === null ? "모델 미확인" : "미확인");
+      var billing = row.billing_type === "unknown"
+        ? unverifiedBadge("미확인")
+        : document.createTextNode(billingLabel(row.billing_type));
+      var billingTd = document.createElement("td");
+      billingTd.appendChild(billing);
+      var quotaTd = document.createElement("td");
+      if (isUnknown(row.quota_percent)) quotaTd.textContent = "—";
+      else quotaTd.textContent = Number(row.quota_percent).toFixed(0) + "%" +
+        (row.quota_note ? " (" + row.quota_note + ")" : "");
+      appendUsageRow(built.tbody, [
+        usageFirstCell(meta.avatar + " " + (row.display || meta.name), null),
+        billingTd,
+        usageFirstCell(modelText, null),
+        usageValueCell(row.input_tokens, fmtInt),
+        usageValueCell(row.output_tokens, fmtInt),
+        usageValueCell(row.cache_read_tokens, fmtInt),
+        usageValueCell(row.cache_write_tokens, fmtInt),
+        usageValueCell(row.total_tokens, fmtInt),
+        costCell(row),
+        quotaTd,
+        statusCell(row),
+      ]);
+    }
+    box.appendChild(built.table);
+  }
+
+  function renderUsageModels(rows) {
+    var box = $("#usage-models");
+    box.textContent = "";
+    if (!rows.length) {
+      box.appendChild(el("div", "usage-empty", "아직 기록된 모델별 사용량이 없습니다 — 미확인"));
+      return;
+    }
+    var built = usageTable(["모델", "과금", "비서", "입력", "출력", "캐시 R", "캐시 W", "총 토큰", "비용", "상태"]);
+    for (var i = 0; i < rows.length; i += 1) {
+      var row = rows[i];
+      var billingTd = document.createElement("td");
+      var types = row.billing_types || [];
+      if (!types.length || (types.length === 1 && types[0] === "unknown")) {
+        billingTd.appendChild(unverifiedBadge("미확인"));
+      } else {
+        billingTd.textContent = types.map(billingLabel).join(", ");
+      }
+      var agents = (row.agents || []).map(function (agent) {
+        return (AGENT_META[agent] || { short: agent }).short || agent;
+      }).join(", ");
+      appendUsageRow(built.tbody, [
+        usageFirstCell(row.display || row.model || "미확인", null),
+        billingTd,
+        usageFirstCell(agents || "—", null),
+        usageValueCell(row.input_tokens, fmtInt),
+        usageValueCell(row.output_tokens, fmtInt),
+        usageValueCell(row.cache_read_tokens, fmtInt),
+        usageValueCell(row.cache_write_tokens, fmtInt),
+        usageValueCell(row.total_tokens, fmtInt),
+        costCell(row),
+        statusCell(row),
+      ]);
+    }
+    box.appendChild(built.table);
+  }
+
+  function renderUsageHistory(data) {
+    var period = state.usagePeriod;
+    var rows;
+    var firstHeader;
+    var title;
+    if (period === "daily") {
+      rows = data.daily || [];
+      firstHeader = "날짜";
+      title = "일별 내역 (KST)";
+    } else if (period === "monthly") {
+      rows = data.monthly || [];
+      firstHeader = "월";
+      title = "월별 내역 (KST)";
+    } else {
+      rows = data.cumulative ? [data.cumulative] : [];
+      firstHeader = "기간";
+      title = "누적 내역";
+    }
+    $("#usage-period-title").textContent = title;
+    var box = $("#usage-history");
+    box.textContent = "";
+    if (!rows.length) {
+      box.appendChild(el("div", "usage-empty", "아직 기록된 토큰 사용량이 없습니다 — 모두 미확인 상태입니다."));
+      return;
+    }
+    var built = usageTable([firstHeader, "입력", "출력", "캐시 R", "캐시 W", "총 토큰", "API 종량제", "구독료", "상태"]);
+    for (var i = 0; i < rows.length; i += 1) {
+      var row = rows[i];
+      var label;
+      if (period === "daily") label = row.date;
+      else if (period === "monthly") label = row.month;
+      else label = (row.from || "—") + " ~ " + (row.to || "—");
+      var t = row.totals || emptyUsageTotals();
+      var statusTd = document.createElement("td");
+      if (t.unverified) statusTd.appendChild(unverifiedBadge("미확인"));
+      else statusTd.textContent = "확인";
+      appendUsageRow(built.tbody, [
+        usageFirstCell(label, null),
+        usageValueCell(t.input_tokens, fmtInt),
+        usageValueCell(t.output_tokens, fmtInt),
+        usageValueCell(t.cache_read_tokens, fmtInt),
+        usageValueCell(t.cache_write_tokens, fmtInt),
+        usageValueCell(t.total_tokens, fmtInt),
+        usageValueCell(t.payg_api_usd, fmtUsd),
+        usageValueCell(t.subscription_usd, fmtUsd),
+        statusTd,
+      ]);
+    }
+    box.appendChild(built.table);
+  }
+
+  function renderUsage() {
+    var data = state.usage;
+    if (!data) return;
+    renderUsageBudget(data.budget || {});
+    var view = usageViewForPeriod(data);
+    renderUsageKpis(view.totals, view.label);
+    renderUsageAgents(data.by_agent || []);
+    renderUsageModels(data.by_model || []);
+    renderUsageHistory(data);
+  }
+
   /* ── 타이머 ───────────────────────────────────────────── */
   function stopTimers() {
     if (state.timers.instruct) clearInterval(state.timers.instruct);
     if (state.timers.room) clearInterval(state.timers.room);
+    if (state.timers.usage) clearInterval(state.timers.usage);
     state.timers.instruct = null;
     state.timers.room = null;
+    state.timers.usage = null;
   }
 
   function startTimers() {
@@ -828,6 +1219,9 @@
     state.timers.room = setInterval(function () {
       if (state.tab === "room" && !document.hidden) pollRoom();
     }, POLL.room);
+    state.timers.usage = setInterval(function () {
+      if (state.tab === "usage" && !document.hidden) pollUsage();
+    }, POLL.usage);
   }
 
   /* ── 입력창 ───────────────────────────────────────────── */
@@ -891,16 +1285,27 @@
     $("#room-clear").addEventListener("click", clearRoom);
     $("#room-restore").addEventListener("click", restoreRoom);
 
+    document.querySelectorAll("#usage-period-seg .seg__btn").forEach(function (button) {
+      button.addEventListener("click", function () {
+        setUsagePeriod(button.getAttribute("data-period"));
+      });
+    });
+    $("#usage-refresh").addEventListener("click", function () { pollUsage(); });
+
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) return;
       if (state.tab === "instruct") pollInstruct();
-      else pollRoom();
+      else if (state.tab === "room") pollRoom();
+      else pollUsage();
     });
   }
 
   /* ── 시작 ─────────────────────────────────────────────── */
   function init() {
-    state.tab = sessionStorage.getItem(KEY.tab) === "room" ? "room" : "instruct";
+    var savedTab = sessionStorage.getItem(KEY.tab);
+    state.tab = (savedTab === "room" || savedTab === "usage") ? savedTab : "instruct";
+    var savedPeriod = sessionStorage.getItem(KEY.usagePeriod);
+    state.usagePeriod = USAGE_PERIODS.indexOf(savedPeriod) >= 0 ? savedPeriod : "daily";
     state.mode = sessionStorage.getItem(KEY.mode) === "meeting" ? "meeting" : "single";
     state.turns = Number(sessionStorage.getItem(KEY.turns)) || 4;
     state.target = sessionStorage.getItem(KEY.target) || "pickle";
@@ -916,6 +1321,7 @@
     setParticipants(state.agents);
     setMode(state.mode);
     setTurns(state.turns);
+    setUsagePeriod(state.usagePeriod);
     updateComposerHint();
 
     state.session = readSession();

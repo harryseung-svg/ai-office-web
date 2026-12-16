@@ -144,7 +144,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
@@ -545,6 +545,113 @@ select:focus {
   z-index: 40;
 }
 
+/* ── 토큰 · 비용 통합관리 패널 ─────────────────────────── */
+.usage { padding: 4px var(--pad) calc(24px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 12px; }
+
+.usage-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.usage-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.usage-card__title { margin: 0; font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; }
+.usage-card__sub { font-size: 11.5px; color: var(--ink-faint); text-align: right; }
+
+.usage__banner {
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid #f0d94d;
+  background: #fff8d6;
+  color: #6b4b00;
+}
+.usage__banner.is-warn { border-color: #f0c04d; background: #fff4d6; color: #7a4a00; }
+.usage__banner.is-exceeded { border-color: #f2b8b8; background: #fdecec; color: #a12626; }
+
+.gauge {
+  position: relative;
+  height: 18px;
+  border-radius: 999px;
+  background: #eef0f3;
+  overflow: hidden;
+}
+.gauge__fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: #23b26d;
+  transition: width 0.25s ease, background 0.25s ease;
+}
+.gauge.is-warn .gauge__fill { background: #e6a700; }
+.gauge.is-exceeded .gauge__fill { background: var(--danger); }
+.gauge__mark { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(25, 27, 31, 0.28); }
+.gauge__mark--warn { left: 80%; }
+.gauge__mark--cap { left: calc(100% - 2px); }
+.gauge__scale { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--ink-faint); }
+
+.usage-budget-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.usage-metric {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.usage-metric__label { font-size: 10.5px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-metric__value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.usage-budget-message { margin: 0; font-size: 12px; color: var(--ink-soft); }
+
+.usage-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.usage-kpi {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.usage-kpi__label { font-size: 10.5px; color: var(--ink-faint); }
+.usage-kpi__value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; word-break: break-word; }
+.usage-kpi__sub { font-size: 10.5px; color: var(--ink-faint); }
+
+.usage-note { margin: 0; font-size: 11px; color: var(--ink-faint); line-height: 1.45; }
+
+.unverified {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #8a5a00;
+  background: #fff2cc;
+  border: 1px solid #f0d98a;
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.usage-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.usage-table { width: 100%; border-collapse: collapse; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.usage-table th,
+.usage-table td { padding: 6px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.usage-table th { color: var(--ink-faint); font-weight: 600; font-size: 10.5px; }
+.usage-table th:first-child,
+.usage-table td:first-child { text-align: left; position: sticky; left: 0; background: var(--surface); }
+.usage-table tr:last-child td { border-bottom: 0; }
+.usage-table td.is-muted { color: var(--ink-faint); }
+.usage-table .usage-sub { display: block; font-size: 10px; color: var(--ink-faint); font-weight: 400; }
+.usage-empty { padding: 10px 2px; font-size: 12px; color: var(--ink-faint); text-align: center; }
+
 /* ── 좁은 화면(390px 이하) 미세 조정 ──────────────────── */
 @media (max-width: 400px) {
   :root { --pad: 13px; }
@@ -642,4 +749,13 @@ select:focus {
   .send { background: #eef0f4; color: #14171c; }
   .ghost:active { background: #23262e; }
   .avatar { background: #23262e; }
+  .usage-card,
+  .usage-table th:first-child,
+  .usage-table td:first-child { background: var(--surface); }
+  .gauge { background: #23262e; }
+  .gauge__mark { background: rgba(238, 240, 244, 0.35); }
+  .usage__banner { background: #3a2f0a; border-color: #6b570f; color: #ffe082; }
+  .usage__banner.is-warn { background: #3a2f0a; border-color: #6b570f; color: #ffe082; }
+  .usage__banner.is-exceeded { background: #3d1c1c; border-color: #6e3636; color: #ffc4c4; }
+  .unverified { background: #3a2f0a; border-color: #6b570f; color: #ffe082; }
 }

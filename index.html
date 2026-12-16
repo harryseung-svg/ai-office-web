@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f5f6f8" />
   <title>AI 비서실</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%82%EF%B8%8F%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css?v=20261216a" />
+  <link rel="stylesheet" href="styles.css?v=20261216b" />
 </head>
 <body>
   <div class="app" id="app">
@@ -37,6 +37,7 @@
       <nav class="tabs" role="tablist">
         <button class="tabs__btn is-active" role="tab" data-tab="instruct" aria-selected="true">비서실 지시</button>
         <button class="tabs__btn" role="tab" data-tab="room" aria-selected="false">에이전트 채팅방</button>
+        <button class="tabs__btn" role="tab" data-tab="usage" aria-selected="false">토큰·비용</button>
       </nav>
 
       <!-- 탭 1: 비서실 지시 -->
@@ -141,13 +142,94 @@
           <p class="composer__hint" id="composer-hint">1회 질문 · 피클이 답합니다</p>
         </div>
       </section>
+
+      <!-- 탭 3: 토큰 · 비용 통합관리 -->
+      <section class="panel" id="panel-usage" role="tabpanel" hidden>
+        <div class="panel__top">
+          <div class="statusbar" id="usage-status"><span class="dot"></span><span id="usage-status-text">불러오는 중</span></div>
+          <div class="room-tools">
+            <button class="ghost" id="usage-refresh" type="button">새로고침</button>
+          </div>
+        </div>
+
+        <div class="scroll usage" id="usage-scroll">
+          <div class="usage__banner" id="usage-banner" hidden></div>
+
+          <section class="usage-card">
+            <div class="usage-card__head">
+              <h2 class="usage-card__title">월 추가 API 비용 상한</h2>
+              <span class="usage-card__sub" id="usage-budget-sub"></span>
+            </div>
+            <div class="gauge" id="usage-gauge" role="meter" aria-label="월 추가 API 비용 사용률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="gauge__fill" id="usage-gauge-fill"></div>
+              <span class="gauge__mark gauge__mark--warn" title="80% 경고"></span>
+              <span class="gauge__mark gauge__mark--cap" title="100% 상한"></span>
+            </div>
+            <div class="gauge__scale">
+              <span>$0</span>
+              <span>80% · 경고</span>
+              <span>100% · 중단</span>
+            </div>
+            <div class="usage-budget-row">
+              <div class="usage-metric">
+                <span class="usage-metric__label">이번 달 API 종량제</span>
+                <span class="usage-metric__value" id="usage-payg">—</span>
+              </div>
+              <div class="usage-metric">
+                <span class="usage-metric__label">남은 한도</span>
+                <span class="usage-metric__value" id="usage-remaining">—</span>
+              </div>
+              <div class="usage-metric">
+                <span class="usage-metric__label">사용률</span>
+                <span class="usage-metric__value" id="usage-percent">—</span>
+              </div>
+            </div>
+            <p class="usage-budget-message" id="usage-budget-message"></p>
+          </section>
+
+          <section class="usage-card">
+            <div class="usage-card__head">
+              <h2 class="usage-card__title">토큰 · 비용 합계</h2>
+              <span class="usage-card__sub" id="usage-period-sub"></span>
+            </div>
+            <div class="seg seg--mode" id="usage-period-seg">
+              <button class="seg__btn is-active" type="button" data-period="daily">일별</button>
+              <button class="seg__btn" type="button" data-period="monthly">월별</button>
+              <button class="seg__btn" type="button" data-period="cumulative">누적</button>
+            </div>
+            <div class="usage-kpis" id="usage-kpis"></div>
+            <p class="usage-note">확인할 수 없는 항목은 <span class="unverified">미확인</span>으로 표시합니다. 구독제 웹 채팅의 토큰 수는 각 사가 공개하지 않아 미확인으로 남습니다.</p>
+          </section>
+
+          <section class="usage-card">
+            <div class="usage-card__head">
+              <h2 class="usage-card__title">비서별</h2>
+            </div>
+            <div class="usage-table-wrap" id="usage-agents"></div>
+          </section>
+
+          <section class="usage-card">
+            <div class="usage-card__head">
+              <h2 class="usage-card__title">모델별</h2>
+            </div>
+            <div class="usage-table-wrap" id="usage-models"></div>
+          </section>
+
+          <section class="usage-card">
+            <div class="usage-card__head">
+              <h2 class="usage-card__title" id="usage-period-title">일별 내역</h2>
+            </div>
+            <div class="usage-table-wrap" id="usage-history"></div>
+          </section>
+        </div>
+      </section>
     </section>
 
     <div class="toast" id="toast" hidden></div>
   </div>
 
-  <script src="config.js?v=20261216a"></script>
+  <script src="config.js?v=20261216b"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=20261216a"></script>
+  <script src="app.js?v=20261216b"></script>
 </body>
 </html>
