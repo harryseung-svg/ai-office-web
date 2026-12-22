@@ -586,18 +586,42 @@
     });
   }
 
+  function addScope(form) {
+    var select = document.createElement("select");
+    select.className = "task-scope";
+    select.setAttribute("aria-label", "업무 분류");
+    select.style.cssText = "font:inherit;font-size:14px;color:inherit;background:transparent;border:1px solid #888;border-radius:8px;padding:6px;max-width:100%;margin-bottom:6px";
+    [["", "업무 분류 선택 · 민감정보 입력 금지"], ["general", "일반 · 외부 AI 전달 가능"], ["company", "회사 · 내부 전용"], ["personal", "개인 · 피클 전용"]].forEach(function (pair) {
+      select.add(new Option(pair[1], pair[0]));
+    });
+    form.insertBefore(select, form.firstChild);
+  }
+
+  function selectedScope(input) {
+    var select = input.form.querySelector(".task-scope");
+    if (!select || !/^(general|company|personal)$/.test(select.value)) {
+      toast("발송 전에 업무 분류를 선택하세요");
+      if (select) select.focus();
+      return null;
+    }
+    return select;
+  }
+
   function sendInstruct(event) {
     event.preventDefault();
     if (state.sending) return;
     var input = $("#instruct-input");
     var text = input.value.trim();
     if (!text) return;
+    var scope = selectedScope(input);
+    if (!scope) return;
     state.sending = true;
     $("#instruct-send").disabled = true;
     api("/api/muse-chat/send", {
       method: "POST",
-      body: { message: text, target: state.target, meeting_turns: 1 },
+      body: { domain_scope: scope.value, message: text, target: state.target, meeting_turns: 1 },
     }).then(function (data) {
+      scope.value = "";
       input.value = "";
       autoGrow(input);
       var count = (data && data.count) || 1;
@@ -792,9 +816,11 @@
     var input = $("#room-input");
     var text = input.value.trim();
     if (!text) return;
+    var scope = selectedScope(input);
+    if (!scope) return;
     var isMeeting = state.mode === "meeting";
     var turns = isMeeting ? state.turns : 1;
-    var body = { message: text, meeting_turns: turns };
+    var body = { domain_scope: scope.value, message: text, meeting_turns: turns };
     if (isMeeting) {
       if (state.agents.length < 2) { toast("참가 AI를 두 명 이상 골라 주세요"); return; }
       body.participants = state.agents.slice();
@@ -806,7 +832,8 @@
     $("#room-send").disabled = true;
     api("/api/muse-chat/send", { method: "POST", body: body })
       .then(function () {
-        input.value = "";
+        scope.value = "";
+      input.value = "";
         autoGrow(input);
         if (isMeeting) toast("자동 회의 " + turns + "턴 시작 · 참가 " + state.agents.length + "명");
         else if (state.target === "all") toast("다섯 비서에게 보냈어요");
@@ -1277,6 +1304,8 @@
       });
     });
 
+    addScope($("#instruct-form"));
+    addScope($("#room-form"));
     $("#instruct-form").addEventListener("submit", sendInstruct);
     $("#room-form").addEventListener("submit", sendRoom);
     bindTextarea($("#instruct-input"), $("#instruct-form"));
