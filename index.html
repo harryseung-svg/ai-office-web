@@ -83,7 +83,7 @@ if(editing&&!confirm('작성 중인 내용을 닫을까요?'))return;
 if(!modal.open){const who=web?document.querySelector('#who').textContent.trim():'local';if(!who){alert('계정을 확인해 주세요.');return}key='foresco.planner.1.'+who;read();modal.showModal()}
 tab=i;filter=0;render()})});
 function render(){
- editing=false;main.scrollTop=0;
+ editing=false;main.scrollTop=0;if(foot.textContent.startsWith('일정 '))foot.textContent=msg;
  root.querySelectorAll('dialog nav button').forEach((b,i)=>{b.classList.toggle('on',i===tab);b.setAttribute('aria-pressed',String(i===tab))});
  if(!tab)return calendar();
  let list=items.filter(x=>x.tab===tab), count=list.filter(x=>!x.done).length;
