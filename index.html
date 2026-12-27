@@ -162,12 +162,12 @@ section{height:100%;display:flex;flex-direction:column}header,.row{display:flex;
 .card,details{padding:14px;border-radius:14px;background:white;margin:10px 0;border:1px solid #dee7ec}
 .alert{background:#fff1e8;border-color:#f5d4bc;color:#9a3415}.ok{background:#def6eb;color:#086953}.big{font-size:24px;font-weight:750;font-variant-numeric:tabular-nums}
 .entry{padding:10px 0;border-bottom:1px solid #e5edf1}.entry:last-child{border:0}.entry strong{color:#af3928}.entry div{font-variant-numeric:tabular-nums}summary{cursor:pointer;font-weight:700;padding:4px 0}
-.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{display:block;font-size:13px;min-width:0}input,textarea{font:inherit;font-size:16px;width:100%;border:1px solid #c6d6df;border-radius:8px;padding:9px;color:#14384d;background:#fff}textarea{min-height:95px}input[type=file]{display:none}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{display:block;font-size:13px;min-width:0}input,textarea{font:inherit;font-size:16px;width:100%;border:1px solid #c6d6df;border-radius:8px;padding:9px;color:#14384d;background:#fff}textarea{min-height:95px}input[accept^=".json"]{display:none}
 #run{width:100%;margin-top:12px;background:#00685e;color:white}#error{color:#ab3018}
 @media(max-width:690px){dialog{height:100%;height:100dvh;border-radius:0}header{padding-top:calc(8px + env(safe-area-inset-top))}main{padding-bottom:calc(32px + env(safe-area-inset-bottom))}}
-</style><button id="open">전자결재 사전검토 <span>품의서 금액 검산　›</span></button>
+input[type=file]{display:none}#title{word-break:keep-all}#state{color:#00685e;font-size:13px}#summary p{margin:4px 0}#raw{max-height:270px;overflow:auto}</style><button id="open">전자결재 사전검토 <span>품의서 금액 검산　›</span></button>
 <dialog aria-label="전자결재 사전검토"><section><header><h2>전자결재 사전검토</h2><button id="close">닫기 ×</button></header><main>
-<h3 id="title"></h3><p>연간 용역계약 · 12개월 · 부가세 별도 기준<br>기기 내 검산 전용 · 승인 및 반려 기능 없음</p>
+<label class="load" style="width:100%;background:#00685e;color:white">＋ 품의서 사진 선택<input id="images" type="file" accept="image/*" multiple></label><p>같은 문서의 본문과 비교표를 함께 선택하세요. 기기 내 인식 · 첫 실행 시 엔진 다운로드</p><b id="state" role="status"></b><h3 id="title" style="margin-top:8px"></h3><div id="summary"></div><details id="textView" hidden><summary>인식 원문 확인</summary><div id="raw" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></details><p>연간 용역계약 비교표 전용 · 12개월 기준<br>기기 내 검산 전용 · 승인 및 반려 기능 없음</p>
 <div id="result" aria-live="polite"></div>
 <div class="row"><label class="load">검토 파일 열기<input type="file" accept=".json,application/json"></label><button id="new">새 검토</button></div>
 <details id="edit"><summary>금액 입력 및 원문 대조</summary>
@@ -189,16 +189,145 @@ function paint(a){
 function reset(a,title){
  $('#title').textContent=title||'용역계약 갱신 검토';$('#error').textContent='';$('#result').replaceChildren();$('textarea').value='';fields.forEach((e,i)=>e.value=a?format(a[i]):'');$('#edit').open=!a;if(a)paint(a)
 }
-function invalidate(){$('#result').replaceChildren();$('#error').textContent='';$('#title').textContent='입력 자료 · 재검산 필요'}
+function invalidate(){clearPhoto();$('#result').replaceChildren();$('#error').textContent='';$('#title').textContent='입력 자료 · 재검산 필요'}
 $('#fields').oninput=invalidate;
 $('#run').onclick=()=>{try{paint(fields.map((e,i)=>{const s=e.value.trim();if(!(i===20?/^-?\d+(\.\d{1,2})?$/:/^(\d+|\d{1,3}(,\d{3})+)$/).test(s)){e.focus();throw Error('입력값과 쉼표를 확인하세요.')}return Number(s.replaceAll(',',''))}))}catch(e){$('#error').textContent=e.message}};
 $('#parse').onclick=()=>{invalidate();const t=$('textarea').value,nums=t.match(/\d{1,3}(?:,\d{3})+/g)||[],pct=t.replace(/변동\s*\d+(?:\.\d+)?\s*%/g,'').match(/-?\d+(?:\.\d+)?\s*%/g)||[];
 if(nums.length!==20||pct.length!==1){$('#error').textContent='인식 금액 '+nums.length+'개 · 비율 '+pct.length+'개. 중복된 사진 영역을 제외하거나 직접 입력하세요.';$('#error').scrollIntoView();return}
 fields.forEach((e,i)=>e.value=i===20?pct[0].replace('%','').trim():nums[i]);$('textarea').closest('details').open=false;fields[0].focus()};
 $('#open').onclick=()=>{reset(source?.amounts,source?.title);dlg.showModal();$('main').scrollTop=0};
-$('#new').onclick=()=>reset();$('#close').onclick=()=>dlg.close();dlg.onclose=()=>{reset();$('input[type=file]').value=''};
+$('#new').onclick=()=>{clearPhoto();reset()};$('#close').onclick=()=>dlg.close();dlg.onclose=()=>{clearPhoto();reset();$('input[accept^=".json"]').value=''};
 const mainView=document.querySelector('#main-view');if(mainView)new MutationObserver(()=>{if(mainView.hidden)dlg.close()}).observe(mainView,{attributes:true,attributeFilter:['hidden']});
-$('input[type=file]').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>100000)throw Error();let d=JSON.parse(await f.text());if(!dlg.open)return;if(d.type!=='foresco-pr-1'||typeof d.title!=='string')throw Error();checkPR(d.amounts);reset(d.amounts,d.title)}catch{reset();$('#error').textContent='비서실 전용 검토 파일을 확인하세요.'}finally{$('input[type=file]').value=''}};
+$('input[accept^=".json"]').onchange=async e=>{const f=e.target.files[0];if(!f)return;clearPhoto();try{if(f.size>100000)throw Error();let d=JSON.parse(await f.text());if(!dlg.open)return;if(d.type!=='foresco-pr-1'||typeof d.title!=='string')throw Error();checkPR(d.amounts);reset(d.amounts,d.title)}catch{reset();$('#error').textContent='비서실 전용 검토 파일을 확인하세요.'}finally{$('input[accept^=".json"]').value=''}};
+const manifest=[["https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js", "10fff78484067759c43028a02a72d76d0b90eb17302bb23b58a9ec5410bc928b"], ["https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js", "38645599043239c0eb6db08a6504a92dcdc292200535f3e9339cd77c4443b842"], ["https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0/tesseract-core-lstm.wasm.js", "775a35df6f2ae100e02609443e6bd5cafcd07983dd6175454ca4a432a7730687"], ["https://cdn.jsdelivr.net/npm/@tesseract.js-data/kor@1.0.0/4.0.0_best_int/kor.traineddata.gz", "78c21276ab14c9bb734d83be1055d9fe5469a4e7e977c51ad385be5737e61126"], ["https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int/eng.traineddata.gz", "45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91"]],packed=/*PACK*/null;
+let loading;
+async function resources(){
+ const bytes=await Promise.all(manifest.map(async([url,hash],i)=>{
+ const b=packed?Uint8Array.from(atob(packed[i]),c=>c.charCodeAt(0)):new Uint8Array(await (await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(55000)})).arrayBuffer());
+ if(Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),x=>x.toString(16).padStart(2,'0')).join('')!==hash)throw Error('engine');
+ return b;
+ }));
+ const url=i=>URL.createObjectURL(new Blob([bytes[i]],{type:'text/javascript'}));
+ await new Promise((ok,no)=>{const s=document.createElement('script');s.src=url(0);s.onload=ok;s.onerror=no;document.head.appendChild(s)});
+ const encode=b=>{let out='';for(let i=0;i<b.length;i+=24576)out+=btoa(String.fromCharCode(...b.subarray(i,i+24576)));return out};
+ const pre='const models='+JSON.stringify({kor:encode(bytes[3]),eng:encode(bytes[4])})+';const read=self.fetch.bind(self);self.fetch=(u,o)=>{let m=String(u).match(/(kor|eng)[.]traineddata/);if(m)return Promise.resolve(new Response(Uint8Array.from(atob(models[m[1]]),c=>c.charCodeAt(0))));if(String(u).startsWith("data:"))return read(u,o);throw Error(String(u).slice(0,90))};\n';
+ const opt={workerBlobURL:false,workerPath:URL.createObjectURL(new Blob([pre,bytes[2],"\n;\n",bytes[1]],{type:'text/javascript'})),cacheMethod:'none'};
+ return async code=>window.Tesseract.createWorker(code,1,opt)
+}
+function canvas(w,h){
+ const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d',{willReadFrequently:true})
+}
+async function picture(file){
+ const src=new Image(),url=URL.createObjectURL(file);
+ try{src.src=url;await src.decode();const k=Math.min(1,2000/Math.max(src.naturalWidth,src.naturalHeight)),g=canvas(Math.round(src.naturalWidth*k),Math.round(src.naturalHeight*k));g.drawImage(src,0,0,g.canvas.width,g.canvas.height);return g}finally{URL.revokeObjectURL(url)}
+}
+function lines(g){
+ const {width:w,height:h}=g.canvas,D=g.getImageData(0,0,w,h).data;
+ function scan(n,f,limit){
+ const a=[];for(let i=0;i<n;i++)if(f(i)>=limit){if(a.length&&i-a.at(-1)[1]<=3)a.at(-1)[1]=i;else a.push([i,i])}
+ return a.map(([s,e])=>Math.round((s+e)/2))}
+ const dark=(x,y)=>D[4*(y*w+x)+1]<135;
+ let ys=scan(h,y=>{let n=0;for(let x=0;x<w;x++)n+=dark(x,y);return n},w*.45);
+ const vertical=(t,b)=>scan(w,x=>{let n=0;for(let y=t;y<b;y++)n+=dark(x,y);return n},(b-t)*.78);
+ const xs=vertical(0,h);
+ let grid;
+ for(let i=0;i+5<ys.length;i++){
+ const y=ys.slice(i,i+6),delta=y.slice(1).map((v,j)=>v-y[j]);
+ if(Math.min(...delta)<Math.max(...delta)*.72)continue;
+ const x=vertical(y[0]+2,y[3]-2).filter(v=>!xs.includes(v)||Math.abs(v-w/2)<w*.32);if(x.length>8)x.splice(0,x.length-8);
+ if(x.length===8&&x[2]-x[1]>w*.045)grid={x,y}
+ }
+ return {xs,ys,grid}
+}
+function rendered(g,x,y,w,h,k){
+ const q=canvas(Math.round(w*k)+24,Math.round(h*k)+24);
+ q.fillStyle='white';q.fillRect(0,0,q.canvas.width,q.canvas.height);q.imageSmoothingQuality='high';q.drawImage(g.canvas,x,y,w,h,12,12,w*k,h*k);return q
+}
+async function pageText(g,info,worker){
+ const {width:w,height:h}=g.canvas,{xs,ys,grid}=info;
+ let l=xs.length>1?xs[0]+4:0,b=xs.length>1?xs.at(-1)-4:w;
+ if(b-l<w*.45){b=w;l=0}
+ let end=grid?grid.y[0]-2:h;
+ const q=rendered(g,l,0,b-l,end,Math.min(2.2,2300/Math.max(b-l,end)));
+ q.fillStyle='white';let k=(q.canvas.height-24)/end;
+ for(let y of ys)q.fillRect(0,12+(y-3)*k,q.canvas.width,6*k);
+ const result=(await worker.recognize(q.canvas)).data.text;q.canvas.width=0;return result
+}
+async function numbers(g,{x,y},worker){
+ const values=[];
+ await worker.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789,.%'});
+ for(let j=0;j<5;j++){
+ for(let i of (j<4?[2,3,4,5]:[2,4,6])){
+ const end=x[i+(j<4||i===6?1:2)],pad=Math.max(2,Math.round((y[1]-y[0])*.04));
+ let opts=[];for(let scale of [165,120,180]){const q=rendered(g,x[i]+pad,y[j]+pad,end-x[i]-pad*2,y[j+1]-y[j]-pad*2,scale/(y[1]-y[0]));
+ if(scale!==165){const a=q.getImageData(0,0,q.canvas.width,q.canvas.height);for(let m=0;m<a.data.length;m+=4)a.data[m]=a.data[m+1]=a.data[m+2]=a.data[m+1]<165?0:255;q.putImageData(a,0,0);}
+ let raw=(await worker.recognize(q.canvas)).data.text.trim();
+ opts.push(i===6?raw.split('%')[0]:raw.replace(/[^0-9]/g,''));q.canvas.width=0;if(opts.length===2&&opts[0]&&opts[0]===opts[1])break}
+ const hit=opts.find((v,k)=>v&&opts.indexOf(v)!==k);
+ values.push(hit||opts.join('/'))
+ }}
+ return values
+}
+function extract(pages){
+ const rows=pages.join('\n').split('\n').map(x=>x.trim()).filter(Boolean),clean=rows.join('').replace(/\s/g,'');
+ const title=rows.find(s=>/제\s*목/.test(s))?.replace(/^.*?제\s*목[^가-힣a-zA-Z0-9]*/,'')||rows.find(s=>/계약.*갱신의 건/.test(s))||'사진 검토';
+ const period=clean.match(/계약기간[^0-9]*(\d{4}[.\/-]\d{1,2}[.\/-]\d{1,2})[~∼-](\d{4}[.\/-]\d{1,2}[.\/-]\d{1,2})/);
+ const people=clean.match(/용역인원[^0-9]*(\d+)명/);
+ const vendor=rows.find(s=>/용역\s*업체/.test(s))?.replace(/^.*?용역\s*업체[\s:：]*/,'');
+ const reasons=rows.find(s=>/최저임금.*인상/.test(s))?.replace(/^.*?최저임금/,'최저임금');
+ const flags=['부가세별도','상여및퇴직금포함','연장근무시추가수당발생'].map((s,i)=>clean.includes(s)?['부가세 별도','상여·퇴직금 포함','연장근무 추가수당'][i]:'').filter(Boolean);
+ const facts=[period&&period[1]+' ~ '+period[2],people&&'용역 '+people[1]+'명',vendor&&vendor+' (상호 대조 필요)',reasons,flags.join(' · ')].filter(Boolean);
+ const pairs=rows.filter(s=>/용역\s*금액/.test(s)).map(s=>s.match(/\d{1,3}(?:[, .]\d{3})+/g)?.map(v=>Number(v.replace(/\D/g,'')))).filter(v=>v?.length===2);
+ const pair=pairs.length&&pairs.every(v=>String(v)===String(pairs[0]))?pairs[0]:null;
+ return {title,facts,pair,year:period&&+period[2].slice(0,4)===+period[1].slice(0,4)&&/01[.\/-]01$/.test(period[1])&&/12[.\/-]31$/.test(period[2]),match:/교대조/.test(clean)&&/주간/.test(clean)&&/용역/.test(clean)}
+}
+let generation=0,active;
+const photo=$('#images'),note=$('#state'),summary=$('#summary');
+function clearPhoto(){
+ generation++;if(active)active.terminate();active=null;photo.value='';note.textContent='';summary.replaceChildren();$('#raw').textContent='';$('#textView').hidden=true;
+}
+function explain(message){note.textContent=message}
+function report(s){
+ $('#title').textContent=s.title;
+ summary.replaceChildren();
+ for(const text of s.facts){const p=document.createElement('p');p.textContent=text;summary.appendChild(p)}
+}
+async function review(files){
+ clearPhoto();reset();$('#edit').open=false;const id=generation;
+ const stop=()=>{if(id!==generation||!dlg.open)throw Error('cancelled')};
+ let timer,wrk;
+ try{
+ if(!files.length||files.length>6||files.some(f=>f.size>16000000))return explain('같은 품의서의 사진 1~6장을 선택하세요. 한 장당 최대 16MB입니다.');
+ explain('문자 인식 준비 중 · 첫 실행 시 약 8 MB');
+ timer=setTimeout(()=>{if(id===generation){clearPhoto();explain('처리 시간이 초과됐습니다. 사진을 줄여 다시 시도하세요.')}},180000);
+ const spawn=await (loading??=resources().catch(e=>{loading=null;throw e}));stop();
+ wrk=await spawn('kor');stop();active=wrk;await wrk.setParameters({tessedit_pageseg_mode:'6'});
+ let pages=[],tables=[];
+ for(let [i,file] of files.entries()){
+ stop();explain('사진 '+(i+1)+' / '+files.length+' · 본문 인식 중');
+ let g=await picture(file),info=lines(g);
+ if(info.grid)tables.push([i,info.grid]);
+ pages.push(await pageText(g,info,wrk));g.canvas.width=0
+ }
+ await wrk.terminate();wrk=active=null;stop();
+ const s=extract(pages);report(s);
+ $('#textView').hidden=false;$('#raw').textContent=pages.map((t,i)=>'사진 '+(i+1)+'\n'+t).join('\n\n');
+ if(tables.length!==1||!s.pair||!s.match||!s.year){
+ $('#edit').open=true;return explain('자동 검산 보류 · 한 문서의 계약기간, 월·연액과 교대조·주간 비교표 전체가 보이도록 선택하세요. 아래에서 직접 입력할 수 있습니다.')
+ }
+ explain('표의 금액과 인상률을 두 번 이상 대조 중');
+ const [idx,grid]=tables[0],g=await picture(files[idx]);stop();
+ wrk=await spawn('eng');stop();active=wrk;
+ const vals=await numbers(g,grid,wrk);g.canvas.width=0;stop();
+ const a=s.pair.concat(vals.map((v,i)=>(i===18?/^\d{1,3}(\.\d{1,2})?$/:/^\d{1,13}$/).test(v)?Number(v):NaN));
+ fields.forEach((e,i)=>e.value=Number.isFinite(a[i])?format(a[i]):'');
+ if(a.some(v=>!Number.isFinite(v))){$('#edit').open=true;return explain('판독이 일치하지 않는 칸은 비웠습니다. 원문을 확인해 입력하세요.')}
+ paint(a);report(s);explain('사진 '+files.length+'장 · 금액 20개와 인상률 검산 완료');
+ }catch(e){if(id===generation){explain('인식 중단 · 인터넷 연결과 사진 형식(JPG·PNG)을 확인하세요. 수동 입력도 가능합니다.');$('#edit').open=true}}
+ finally{clearTimeout(timer);if(wrk&&active===wrk)active=null;if(wrk)await wrk.terminate()}
+}
+photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(files)};
+
 })();
 </script>
       <nav class="tabs" role="tablist">
