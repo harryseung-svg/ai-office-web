@@ -1,7 +1,7 @@
-/* AI 비서실 — 앱 로직 (5인 통합 비서실 · 피클 / 메타 뮤즈 / Claude Duet / ChatGPT Dot / Foresco Chief)
+/* AI 비서실 — 앱 로직 (5인 통합 비서실 · 오실장 / 메타 뮤즈 / Claude Duet / ChatGPT Dot / Foresco Chief)
  *
  * · 구글 로그인(GSI) → 24시간 세션 토큰은 sessionStorage에만 저장
- * · 비서실 지시 : 25초 폴링, 화면에 보이면 자동 확인(ack), 받는 AI 선택(전체·뮤즈·피클·Duet·Dot·Chief)
+ * · 비서실 지시 : 25초 폴링, 화면에 보이면 자동 확인(ack), 받는 AI 선택(전체·뮤즈·오실장·Duet·Dot·Chief)
  * · 에이전트 채팅방 : 28초 피드 동기화, 5인 말풍선·색 배지, 자동 회의 참가자·턴 선택
  * · 토큰·비용 : GET /api/usage — 일별/월별/누적, 비서별/모델별, 미확인 배지, 월 $20 상한 게이지
  */
@@ -32,7 +32,7 @@
   var AGENTS = ["muse", "pickle", "claude-duet", "dot", "foresco-chief"];
   var AGENT_META = {
     muse: { name: "메타 뮤즈", short: "뮤즈", avatar: "🎼", cls: "muse", bubble: "bubble--muse" },
-    pickle: { name: "피클", short: "피클", avatar: "🥒", cls: "pickle", bubble: "bubble--pickle" },
+    pickle: { name: "오실장", short: "오실장", avatar: "🥒", cls: "pickle", bubble: "bubble--pickle" },
     "claude-duet": { name: "Claude Duet", short: "Duet", avatar: "🎭", cls: "duet", bubble: "bubble--duet" },
     dot: { name: "ChatGPT Dot", short: "Dot", avatar: "🔵", cls: "dot", bubble: "bubble--dot" },
     "foresco-chief": { name: "Foresco Chief", short: "Chief", avatar: "🌲", cls: "chief", bubble: "bubble--chief" },
@@ -440,7 +440,7 @@
     }).join(" → ");
   }
 
-  /* 받침에 따라 '이/가'를 붙입니다 (피클이 / 뮤즈가 / Duet이). */
+  /* 받침에 따라 '이/가'를 붙입니다 (오실장이 / 뮤즈가 / Duet이). */
   function subjectParticle(name) {
     var text = String(name || "").trim();
     var last = text.slice(-1);
@@ -591,7 +591,7 @@
     select.className = "task-scope";
     select.setAttribute("aria-label", "업무 분류");
     select.style.cssText = "font:inherit;font-size:14px;color:inherit;background:transparent;border:1px solid #888;border-radius:8px;padding:6px;max-width:100%;margin-bottom:6px";
-    [["", "업무 분류 선택 · 민감정보 입력 금지"], ["general", "일반 · 외부 AI 전달 가능"], ["company", "회사 · 내부 전용"], ["personal", "개인 · 피클 전용"]].forEach(function (pair) {
+    [["", "업무 분류 선택 · 민감정보 입력 금지"], ["general", "일반 · 외부 AI 전달 가능"], ["company", "회사 · 내부 전용"], ["personal", "개인 · 오실장 전용"]].forEach(function (pair) {
       select.add(new Option(pair[1], pair[0]));
     });
     form.insertBefore(select, form.firstChild);
