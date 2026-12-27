@@ -34,6 +34,104 @@
         </div>
       </header>
 
+<div id="fo-planner"></div>
+<script>
+(()=>{
+const host=document.querySelector('#fo-planner'), root=host.attachShadow({mode:'open'}), web=!!document.querySelector('#main-view');
+const original=/*SNAP*/null;
+root.innerHTML=`<style>
+:host{display:block;flex:none;--ink:#163049;--line:#dce5eb;--green:#006d60;color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;letter-spacing:-.3px}
+*{box-sizing:border-box}button,a,input,textarea{font:inherit;color:inherit;letter-spacing:inherit}button,a{border:0;cursor:pointer;background:none;border-radius:11px;min-height:44px;padding:8px 12px;font-weight:600;text-decoration:none}button:hover,a:hover{background:#e4efee}button:active{transform:scale(.98)}button:focus-visible,a:focus-visible{outline:2px solid #2184bd}
+nav{display:flex;background:#fff;border:1px solid var(--line);border-radius:14px;padding:4px;gap:3px}
+nav button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;padding:6px 2px;font-size:14px}
+svg{width:18px;height:18px;stroke:var(--green);stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+nav button.on,.selected{color:var(--green);background:#daf3ea}
+dialog{width:min(100%,590px);max-width:100%;height:min(840px,96dvh);max-height:100dvh;border:0;padding:0;border-radius:22px;background:#f4f7fa;color:var(--ink);overflow:hidden;box-shadow:0 18px 80px #07203530;margin:auto}
+dialog::backdrop{background:#0a213b80}
+.wrap{display:flex;flex-direction:column;height:100%;padding:16px 18px 0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+h2,h3,p{margin:0}h2{font-size:21px}h3{font-size:17px}small,.sub{font-size:13px;color:#536b80}
+main{overflow:auto;overscroll-behavior:contain;flex:1;padding:16px 0 32px}
+.box,.item{background:white;border:1px solid var(--line);border-radius:16px;margin:10px 0;padding:13px}
+.item{display:flex;align-items:center;gap:10px;overflow-wrap:anywhere}.item>div,.item .body{min-width:0;flex:1;text-align:left;white-space:pre-wrap}.body{padding:4px 0;font-weight:500}
+.primary{background:var(--green);color:white}.primary:hover{background:#075c52}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;margin:6px 0}.grid button{font-size:15px;padding:0;min-height:41px;position:relative}.grid button.mark:after{content:'';position:absolute;width:5px;height:5px;bottom:3px;left:calc(50% - 2px);background:#009680;border-radius:50%}.grid button.current{background:var(--green);color:white}.grid button.current:after{background:#fff}
+.grid small{padding:5px 0}.grid>*:nth-child(7n+1){color:#ab4838}
+input,textarea{display:block;width:100%;max-width:100%;min-width:0;background:white;border:1px solid #c8d6de;border-radius:11px;padding:11px;font-size:16px;margin:6px 0 12px;min-height:46px}textarea{resize:vertical;min-height:135px}
+.sub{margin:9px 0;word-break:keep-all}.danger{color:#ad382a}.time{color:var(--green);font-variant-numeric:tabular-nums;font-weight:650;font-size:14px;min-width:48px}
+.done{text-decoration:line-through;color:#657d89}.tick{font-size:22px;color:var(--green);padding:0;width:42px;border:1px solid var(--line)}.empty{text-align:center;padding:24px 4px;color:#63798b}.foot{padding:10px 0;border-top:1px solid var(--line);font-size:12px;color:#566d81}
+@media(max-width:600px){dialog{height:100%;height:100dvh;border-radius:0}.wrap{padding:calc(8px + env(safe-area-inset-top)) 14px env(safe-area-inset-bottom)}}
+</style><nav></nav><dialog aria-label="개인 업무실"><div class="wrap"><div class="row"><h2>회장님 업무실</h2><button id="exit">닫기　×</button></div><nav></nav><main></main><div class="foot" role="status"></div></div></dialog>`;
+const $=s=>root.querySelector(s), modal=$('dialog'), main=$('main'),foot=$('.foot');
+if(web)host.style.padding='5px 10px';
+const label=['iCloud 일정','메모','할 일'],icons=['M4 5h16v16H4zM8 3v4M16 3v4M4 10h16','M5 3h14v12l-6 6H5zM13 21v-6h6M8 8h8M8 11h5','M20 12v8H4V4h12M9 11l4 4 8-10'];
+const day=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+let tab=0, date=day(new Date()), key='', items=[],snap,filter=0,editing=false;
+const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const msg='이 브라우저에만 저장됩니다. 사이트 데이터 삭제 시 기록도 지워집니다.';
+function read(){try{let data=JSON.parse(localStorage.getItem(key)||'{}');items=data.items||[];snap=data.snap||original;foot.textContent=msg}catch{items=[];snap=original;foot.textContent='저장소에 접근할 수 없습니다.'}}
+function save(next,calendar=snap){
+ try{localStorage.setItem(key,JSON.stringify({items:next,snap:calendar===original?null:calendar}));items=next;snap=calendar;render();return true}
+ catch{foot.textContent='저장 실패 · 브라우저 저장 권한과 용량을 확인해 주세요.';return false}
+}
+function close(){if(editing&&!confirm('작성 중인 내용을 닫을까요?'))return;modal.close();main.replaceChildren();items=[];snap=null;editing=false}
+modal.oncancel=e=>{e.preventDefault();close()};$('#exit').onclick=close;
+if(web)new MutationObserver(()=>{if(document.querySelector('#main-view').hidden){editing=false;close()}}).observe(document.querySelector('#main-view'),{attributes:true,attributeFilter:['hidden']});
+root.querySelectorAll('nav').forEach(nav=>{nav.innerHTML=label.map((s,i)=>'<button><svg viewBox="0 0 24 24"><path d="'+icons[i]+'"/></svg>'+s+'</button>').join('');
+Array.from(nav.children).forEach((b,i)=>b.onclick=()=>{
+if(editing&&!confirm('작성 중인 내용을 닫을까요?'))return;
+if(!modal.open){const who=web?document.querySelector('#who').textContent.trim():'local';if(!who){alert('계정을 확인해 주세요.');return}key='foresco.planner.1.'+who;read();modal.showModal()}
+tab=i;filter=0;render()})});
+function render(){
+ editing=false;main.scrollTop=0;
+ root.querySelectorAll('dialog nav button').forEach((b,i)=>{b.classList.toggle('on',i===tab);b.setAttribute('aria-pressed',String(i===tab))});
+ if(!tab)return calendar();
+ let list=items.filter(x=>x.tab===tab), count=list.filter(x=>!x.done).length;
+ main.innerHTML='<div class="row"><h3>'+(tab===1?'내 메모 '+list.length+'건':'남은 할 일 '+count+'건')+'</h3><button class="primary" id="add">＋ '+(tab===1?'새 메모':'할 일 추가')+'</button></div><input type="search" aria-label="검색" placeholder="내용 검색">'+(tab===2?'<div id="filters">'+['전체','진행 중','완료'].map((s,i)=>'<button class="'+(filter===i?'selected':'')+'">'+s+'</button>').join('')+'</div>':'')+'<div id="list"></div>';
+ $('#add').onclick=()=>edit();$('input').oninput=draw;
+ root.querySelectorAll('#filters button').forEach((b,i)=>b.onclick=()=>{filter=i;render()});
+ function draw(){
+ const q=$('input').value.trim().toLowerCase();
+ const result=list.filter(x=>x.text.toLowerCase().includes(q)&&(!filter||!!x.done===(filter===2)));
+ if(tab===2)result.sort((a,b)=>Number(a.done)-Number(b.done)||(a.due||'9999').localeCompare(b.due||'9999'));
+ $('#list').innerHTML=result.map(x=>'<div class="item">'+(tab===2?'<button class="tick" aria-label="'+(x.done?'완료 취소':'완료 처리')+'">'+(x.done?'✓':'○')+'</button>':'')+'<button class="body"><span class="'+(x.done?'done':'')+'">'+safe(x.text)+'</span><br><small class="'+(x.due&&!x.done&&x.due<day(new Date())?'danger':'')+'">'+(tab===1?x.at:x.done?'완료':x.due?'기한 '+x.due:'기한 없음')+'</small></button></div>').join('')||'<div class="empty">'+(q?'검색 결과가 없습니다.':'등록된 항목이 없습니다.')+'</div>';
+ root.querySelectorAll('.item').forEach((el,i)=>{let x=result[i];el.querySelector('.body').onclick=()=>edit(x);if(tab===2)el.querySelector('.tick').onclick=()=>save(items.map(y=>y===x?{...x,done:!x.done}:y))})
+ }draw()
+}
+function edit(x){
+ editing=true;main.innerHTML='<h3>'+label[tab]+(x?' 수정':' 작성')+'</h3><textarea maxlength="8000" aria-label="내용" placeholder="내용을 입력하세요"></textarea>'+(tab===2?'<label>기한 (선택)<input type="date"></label>':'')+'<div class="row">'+(x?'<button class="danger" id="del">삭제</button>':'')+'<button id="cancel">취소</button><button class="primary" id="save">저장</button></div>';
+ const area=$('textarea');area.value=x?.text||'';area.focus();if(tab===2)$('input').value=x?.due||'';
+ $('#cancel').onclick=render;if(x)$('#del').onclick=()=>{if(confirm('삭제할까요?'))save(items.filter(y=>y!==x))};
+ $('#save').onclick=()=>{if(!area.value.trim()){area.focus();return}let row={tab,text:area.value.trim(),due:$('input')?.value||'',at:day(new Date()),done:x?.done||false};filter=0;save([row,...items.filter(y=>y!==x)])}
+}
+function events(d){
+ if(!snap||d<snap.from||d>snap.until)return [];
+ const lo=new Date(d+'T00:00:00'),hi=new Date(lo);hi.setDate(hi.getDate()+1);
+ return snap.events.filter(([s,e])=>s.length===10?s<=d&&d<e:new Date(s)<hi&&Math.max(+new Date(e),+new Date(s)+1)>lo)
+}
+function calendar(){
+ let [y,m]=date.split('-').map(Number),days=new Date(y,m,0).getDate(),cells='<span></span>'.repeat(new Date(y,m-1,1).getDay());
+ for(let i=1;i<=days;i++){let d=day(new Date(y,m-1,i));cells+='<button data-date="'+d+'" class="'+(d===date?'current ':'')+(events(d).length?'mark':'')+'">'+i+'</button>'}
+ let rows=events(date).map(([s,e,t])=>'<div class="item"><span class="time">'+(s.length===10?'종일':day(new Date(s))!==date?'계속':new Date(s).toTimeString().slice(0,5))+'</span><div>'+safe(t)+'</div></div>').join('');
+ main.innerHTML='<div class="row"><h3>iCloud 캘린더</h3><a href="https://www.icloud.com/calendar/" target="_blank" rel="noopener noreferrer">iCloud 열기 ↗</a></div><div class="box"><div class="row"><button id="prev" aria-label="이전 달">‹</button><b>'+y+'년 '+m+'월</b><button id="today">오늘</button><button id="next" aria-label="다음 달">›</button></div><div class="grid">'+Array.from('일월화수목금',s=>'<small>'+s+'</small>').join('')+'<small>토</small>'+cells+'</div></div><h3>'+m+'월 '+Number(date.slice(-2))+'일</h3>'+(rows||'<p class="sub">'+(!snap?'아래에서 비서실용 iCloud 일정 파일을 선택하세요.':date<snap.from||date>snap.until?'조회 기간 밖입니다.':'조회본에 일정이 없습니다.')+'</p>')+'<div class="sub">'+(snap?safe(snap.from)+' ~ '+safe(snap.until)+' · '+snap.events.length+'건<br>일부 캘린더 누락 가능 · 기기 시간 기준<br>':'')+'읽기 전용 조회본 · 실시간 동기화 꺼짐</div><div class="row"><button id="import" class="primary">일정 파일 불러오기</button><input hidden style="display:none" type="file" accept=".json,application/json">'+(snap&&snap!==original?'<button id="forget">불러온 일정 지우기</button>':'')+'</div>';
+ const go=d=>{date=d;calendar()};
+ $('#prev').onclick=()=>go(day(new Date(y,m-2,1)));$('#next').onclick=()=>go(day(new Date(y,m,1)));$('#today').onclick=()=>go(day(new Date()));
+ root.querySelectorAll('[data-date]').forEach(b=>b.onclick=()=>go(b.dataset.date));
+ if($('#forget'))$('#forget').onclick=()=>{if(confirm('이 브라우저에 불러온 일정만 지울까요?'))save(items,original)};
+ $('#import').onclick=()=>$('input').click();
+ $('input').onchange=async e=>{
+ const f=e.target.files[0],k=key;if(!f)return;
+ try{if(f.size>2000000)throw Error();let data=JSON.parse(await f.text());
+ const valid=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x));
+ if(data.type!=='foresco-icloud-1'||!valid(data.from)||!valid(data.until)||!Array.isArray(data.events)||data.events.length>3000||!data.events.every(a=>Array.isArray(a)&&a.length===3&&a.every(x=>typeof x==='string')&&a.slice(0,2).every(x=>Number.isFinite(Date.parse(x)))))throw Error();
+ if(!modal.open||key!==k)return;
+ if(date<data.from||date>data.until)date=data.from;
+ if(save(items,data))foot.textContent='일정 '+data.events.length+'건을 이 브라우저에 저장했습니다.'
+ }catch{foot.textContent='파일을 확인하세요. 비서실용 iCloud JSON만 지원합니다.'}
+ }
+}
+})();
+</script>
       <nav class="tabs" role="tablist">
         <button class="tabs__btn is-active" role="tab" data-tab="instruct" aria-selected="true">비서실 지시</button>
         <button class="tabs__btn" role="tab" data-tab="room" aria-selected="false">에이전트 채팅방</button>
