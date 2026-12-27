@@ -132,6 +132,75 @@ function calendar(){
 }
 })();
 </script>
+<div id="pr-review"></div><script>
+(()=>{
+function checkPR(a){
+ if(!Array.isArray(a)||a.length!==21||a.some((x,i)=>!Number.isFinite(x)||(i<20&&x<0)||(i<20&&(!Number.isSafeInteger(x)||x>1e13)))||!a[18])throw Error('금액과 전년 합계를 다시 확인하세요.');
+ const issues=[],sums=[],totals=[];
+ function compare(label,actual,calculated,unit='원'){
+ if(actual!==calculated)issues.push({label,actual,calculated,diff:+(calculated-actual).toFixed(2),unit});
+ }
+ for(let j=0;j<4;j++)sums.push(a[2+j]+a[6+j]+a[10+j]);
+ totals.push(sums[0]+sums[1],sums[2]+sums[3]);
+ compare('본문 월액 ↔ 당년 표 합계',a[0],a[19]);
+ compare('본문 연액 ↔ 당년 표 합계 × 12',a[1],a[19]*12);
+ compare('본문 연액 ↔ 본문 월액 × 12',a[1],a[0]*12);
+ sums.forEach((s,j)=>compare((j<2?'전년':'당년')+(j%2?' 주간':' 교대조')+' 소계',a[14+j],s));
+ for(let i of [1,0])compare((i?'당년':'전년')+' 합계 ↔ 세부 항목 합산',a[18+i],totals[i]);
+ const rate=+((a[19]-a[18])*100/a[18]).toFixed(2);
+ compare('기재 인상률 ↔ 표 합계 기준',a[20],rate,'%');
+ return {issues,sums,totals,rate,annual:a[19]*12,annualDetail:totals[1]*12}
+}
+
+const el=document.getElementById('pr-review'),r=el.attachShadow({mode:'open'}),$=s=>r.querySelector(s), source=/*DATA*/null;
+const format=n=>n.toLocaleString('ko-KR',{maximumFractionDigits:2});
+r.innerHTML=`<style>
+:host{display:block;flex:none;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;color:#1b3546;letter-spacing:-.3px}
+*{box-sizing:border-box}button,label.load{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:0;font:inherit;font-weight:650;color:#00665d;background:#e3f4ef;min-height:42px;padding:6px 12px;border-radius:11px}button:hover,label.load:hover{background:#c8e8df}
+#open{width:100%;gap:9px;justify-content:space-between;background:#10374c;color:white;padding:8px 16px}#open span{color:#abe4d4;font-size:12px}dialog{width:min(690px,100%);max-width:100%;height:min(92dvh,900px);max-height:100dvh;padding:0;border:0;border-radius:18px;background:#f4f7f9;color:#163246;margin:auto;overflow:hidden}dialog::backdrop{background:#08243c85}
+section{height:100%;display:flex;flex-direction:column}header,.row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}header{padding:10px 16px;background:white;border-bottom:1px solid #d8e3e7}main{overflow:auto;padding:14px 16px 32px;overscroll-behavior:contain}h2,h3,p{margin:0}h2{font-size:18px}h3{font-size:16px}small,p{color:#526a7d;font-size:13px}p{margin:7px 0;word-break:keep-all}
+.card,details{padding:14px;border-radius:14px;background:white;margin:10px 0;border:1px solid #dee7ec}
+.alert{background:#fff1e8;border-color:#f5d4bc;color:#9a3415}.ok{background:#def6eb;color:#086953}.big{font-size:24px;font-weight:750;font-variant-numeric:tabular-nums}
+.entry{padding:10px 0;border-bottom:1px solid #e5edf1}.entry:last-child{border:0}.entry strong{color:#af3928}.entry div{font-variant-numeric:tabular-nums}summary{cursor:pointer;font-weight:700;padding:4px 0}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{display:block;font-size:13px;min-width:0}input,textarea{font:inherit;font-size:16px;width:100%;border:1px solid #c6d6df;border-radius:8px;padding:9px;color:#14384d;background:#fff}textarea{min-height:95px}input[type=file]{display:none}
+#run{width:100%;margin-top:12px;background:#00685e;color:white}#error{color:#ab3018}
+@media(max-width:690px){dialog{height:100%;height:100dvh;border-radius:0}header{padding-top:calc(8px + env(safe-area-inset-top))}main{padding-bottom:calc(32px + env(safe-area-inset-bottom))}}
+</style><button id="open">전자결재 사전검토 <span>품의서 금액 검산　›</span></button>
+<dialog aria-label="전자결재 사전검토"><section><header><h2>전자결재 사전검토</h2><button id="close">닫기 ×</button></header><main>
+<h3 id="title"></h3><p>연간 용역계약 · 12개월 · 부가세 별도 기준<br>기기 내 검산 전용 · 승인 및 반려 기능 없음</p>
+<div id="result" aria-live="polite"></div>
+<div class="row"><label class="load">검토 파일 열기<input type="file" accept=".json,application/json"></label><button id="new">새 검토</button></div>
+<details id="edit"><summary>금액 입력 및 원문 대조</summary>
+<p>전년과 당년의 교대조·주간 두 구분을 비교합니다. 해당 없는 항목은 0을 입력하세요.</p>
+<details><summary>사진에서 복사한 문자 붙여넣기</summary><p>본문 월액·연액과 비교표 전체를 순서대로 붙여넣으세요. 천 단위 쉼표가 있는 금액 20개와 증감률 1개를 인식합니다. 인식된 순서를 확인하세요.</p><textarea aria-label="품의서 복사 내용"></textarea><button id="parse">금액 추출</button></details>
+<div id="fields"></div><button id="run">검산하기</button></details><p id="error" role="alert"></p>
+<small>계약서와 견적서는 별도 확인이 필요합니다. 입력값은 창을 닫으면 지워집니다.</small>
+</main></section></dialog>`;
+if(document.querySelector('#main-view'))el.style.padding='0 10px 5px';
+const dlg=$('dialog'),groups=['본문','인건비','법정보험료','일반관리비·이익금','기재 소계','표 합계','기재 인상률'],labels=[['월액','연액'],...Array(4).fill(['전년 교대','전년 주간','당년 교대','당년 주간']),['전년','당년'],['증감률 (%)']];
+$('#fields').innerHTML=groups.map((g,i)=>'<p>'+g+'</p><div class="fields">'+labels[i].map(s=>'<label>'+s+'<input inputmode="decimal"></label>').join('')+'</div>').join('');
+const fields=[...r.querySelectorAll('#fields input')];
+function paint(a){
+ const c=checkPR(a),issues=c.issues;
+ $('#result').innerHTML='<div class="card '+(issues.length?'alert':'ok')+'"><h3>'+(issues.length?'금액 불일치 '+issues.length+'곳 · 원문 확인 필요':'검산 항목 일치')+'</h3><p>본문 연액과 당년 표 기준 연액의 차이</p><div class="big">'+format(Math.abs(c.annual-a[1]))+'원</div><small>같은 원인의 차액은 중복 합산하지 않습니다.</small></div><div class="card"><div class="row"><b>당년 표 기준 연액</b><b>'+format(c.annual)+'원</b></div><div class="row"><small>세부 항목 기준 연액</small><b>'+format(c.annualDetail)+'원</b></div><p>표 기준 증감률 '+format(c.rate)+'% · 원 단위 차이도 표시</p></div>'+
+ (issues.length?'<div class="card"><h3>불일치 내역</h3><p>기재값 → 비교값</p>'+issues.map(q=>'<div class="entry"><div class="row"><b>'+q.label+'</b><strong>'+(q.diff>0?'+':'')+format(q.diff)+(q.unit==='%'?'%p':'원')+'</strong></div><div>'+format(q.actual)+' → '+format(q.calculated)+q.unit+'</div></div>').join('')+'</div>':'');
+ $('#edit').open=false;$('main').scrollTop=0
+}
+function reset(a,title){
+ $('#title').textContent=title||'용역계약 갱신 검토';$('#error').textContent='';$('#result').replaceChildren();$('textarea').value='';fields.forEach((e,i)=>e.value=a?format(a[i]):'');$('#edit').open=!a;if(a)paint(a)
+}
+function invalidate(){$('#result').replaceChildren();$('#error').textContent='';$('#title').textContent='입력 자료 · 재검산 필요'}
+$('#fields').oninput=invalidate;
+$('#run').onclick=()=>{try{paint(fields.map((e,i)=>{const s=e.value.trim();if(!(i===20?/^-?\d+(\.\d{1,2})?$/:/^(\d+|\d{1,3}(,\d{3})+)$/).test(s)){e.focus();throw Error('입력값과 쉼표를 확인하세요.')}return Number(s.replaceAll(',',''))}))}catch(e){$('#error').textContent=e.message}};
+$('#parse').onclick=()=>{invalidate();const t=$('textarea').value,nums=t.match(/\d{1,3}(?:,\d{3})+/g)||[],pct=t.replace(/변동\s*\d+(?:\.\d+)?\s*%/g,'').match(/-?\d+(?:\.\d+)?\s*%/g)||[];
+if(nums.length!==20||pct.length!==1){$('#error').textContent='인식 금액 '+nums.length+'개 · 비율 '+pct.length+'개. 중복된 사진 영역을 제외하거나 직접 입력하세요.';$('#error').scrollIntoView();return}
+fields.forEach((e,i)=>e.value=i===20?pct[0].replace('%','').trim():nums[i]);$('textarea').closest('details').open=false;fields[0].focus()};
+$('#open').onclick=()=>{reset(source?.amounts,source?.title);dlg.showModal();$('main').scrollTop=0};
+$('#new').onclick=()=>reset();$('#close').onclick=()=>dlg.close();dlg.onclose=()=>{reset();$('input[type=file]').value=''};
+const mainView=document.querySelector('#main-view');if(mainView)new MutationObserver(()=>{if(mainView.hidden)dlg.close()}).observe(mainView,{attributes:true,attributeFilter:['hidden']});
+$('input[type=file]').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>100000)throw Error();let d=JSON.parse(await f.text());if(!dlg.open)return;if(d.type!=='foresco-pr-1'||typeof d.title!=='string')throw Error();checkPR(d.amounts);reset(d.amounts,d.title)}catch{reset();$('#error').textContent='비서실 전용 검토 파일을 확인하세요.'}finally{$('input[type=file]').value=''}};
+})();
+</script>
       <nav class="tabs" role="tablist">
         <button class="tabs__btn is-active" role="tab" data-tab="instruct" aria-selected="true">비서실 지시</button>
         <button class="tabs__btn" role="tab" data-tab="room" aria-selected="false">에이전트 채팅방</button>
