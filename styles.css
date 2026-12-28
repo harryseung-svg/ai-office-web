@@ -144,7 +144,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, auto);
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
@@ -759,3 +759,10 @@ select:focus {
   .usage__banner.is-exceeded { background: #3d1c1c; border-color: #6e3636; color: #ffc4c4; }
   .unverified { background: #3a2f0a; border-color: #6b570f; color: #ffe082; }
 }
+
+/* ── 오실장 비서실 ──────────────────────────────────────── */
+.osil__frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #fff; }
+.osil__note { margin: 0; padding: 14px var(--pad); color: var(--ink-soft); font-size: 14px; }
+.osil__note[hidden], .osil__frame[hidden] { display: none; }
+/* 오실장 탭에서만 위쪽 도구를 접어 예전처럼 넓게 보여 준다. 다른 탭은 그대로. */
+.main.is-osil #fo-planner, .main.is-osil #desk-center, .main.is-osil #pr-review { display: none; }

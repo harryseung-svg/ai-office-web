@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f5f6f8" />
   <title>AI 비서실</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%82%EF%B8%8F%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="styles.css?v=20261216b" />
+  <link rel="stylesheet" href="styles.css?v=20261228osil" />
 </head>
 <body>
   <div class="app" id="app">
@@ -470,6 +470,7 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
         <button class="tabs__btn is-active" role="tab" data-tab="instruct" aria-selected="true">비서실 지시</button>
         <button class="tabs__btn" role="tab" data-tab="room" aria-selected="false">에이전트 채팅방</button>
         <button class="tabs__btn" role="tab" data-tab="usage" aria-selected="false">토큰·비용</button>
+        <button class="tabs__btn" role="tab" data-tab="osil" aria-selected="false">오실장</button>
       </nav>
 
       <!-- 탭 1: 비서실 지시 -->
@@ -655,6 +656,18 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
           </section>
         </div>
       </section>
+      <!-- 탭 4: 오실장 비서실 (로그인한 뒤에만 서버가 내용을 준다. 격리된 칸에서 연다) -->
+      <section class="panel" id="panel-osil" role="tabpanel" hidden>
+        <div class="panel__top">
+          <div class="picks" id="osil-pages">
+            <button class="pick is-active" type="button" data-osil="home">비서실</button>
+            <button class="pick" type="button" data-osil="work">작업현황</button>
+          </div>
+          <button class="ghost" id="osil-refresh" type="button">새로고침</button>
+        </div>
+        <p class="osil__note" id="osil-note" role="status">불러오는 중…</p>
+        <iframe class="osil__frame" id="osil-frame" title="오실장 비서실" sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" hidden></iframe>
+      </section>
     </section>
 
     <div class="toast" id="toast" hidden></div>
@@ -662,6 +675,6 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
 
   <script src="config.js?v=20261216b"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=20261228du"></script>
+  <script src="app.js?v=20261228osil"></script>
 </body>
 </html>
