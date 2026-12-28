@@ -213,6 +213,7 @@
   /* ── 로그인 화면 ──────────────────────────────────────── */
   function showLogin(note) {
     stopTimers();
+    closeOsil();
     $("#main-view").hidden = true;
     $("#login-view").hidden = false;
     var noteNode = $("#login-note");
@@ -312,7 +313,7 @@
   }
 
   function setTab(tab) {
-    state.tab = (tab === "room" || tab === "usage") ? tab : "instruct";
+    state.tab = (tab === "room" || tab === "usage" || tab === "osil") ? tab : "instruct";
     try { sessionStorage.setItem(KEY.tab, state.tab); } catch (e) { /* ignore */ }
     var buttons = document.querySelectorAll(".tabs__btn");
     for (var i = 0; i < buttons.length; i += 1) {
@@ -323,11 +324,106 @@
     $("#panel-instruct").hidden = state.tab !== "instruct";
     $("#panel-room").hidden = state.tab !== "room";
     $("#panel-usage").hidden = state.tab !== "usage";
+    $("#panel-osil").hidden = state.tab !== "osil";
+    $("#main-view").classList.toggle("is-osil", state.tab === "osil");
     if (state.tab === "instruct") pollInstruct();
     else if (state.tab === "room") pollRoom();
+    else if (state.tab === "osil") openOsil(osilPage);
     else pollUsage();
   }
 
+  /* ── 오실장 비서실 ────────────────────────────────────── */
+  /* 화면은 오실장이 만든 그대로다. 로그인 정보에 손대지 못하게 격리된 칸(sandbox)에서 열고,
+     그 칸이 못 쓰는 저장소(메모·모션 설정)만 여기서 대신 읽고 써 준다. */
+  var OSIL_KEYS = ["osiljang-memo-v1", "osiljang-motion"];
+  var OSIL_HOME = "https://harryseung-svg.github.io/osiljang-office/";
+  var osilPage = "home";
+  var osilTurn = 0;
+
+  function osilStored() {
+    var out = {};
+    OSIL_KEYS.forEach(function (key) {
+      try {
+        var value = localStorage.getItem(key);
+        if (value !== null) out[key] = value;
+      } catch (e) { /* ignore */ }
+    });
+    return out;
+  }
+
+  /* 칸 안에서 가장 먼저 도는 코드. */
+  function osilShim(stored, home) {
+    var send = function (data) { window.parent.postMessage(data, "*"); };
+    var store = {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(stored, k) ? stored[k] : null; },
+      setItem: function (k, v) { stored[k] = String(v); send({ osil: "save", key: String(k), value: String(v) }); },
+      removeItem: function (k) { delete stored[k]; },
+    };
+    Object.defineProperty(window, "localStorage", { value: store, configurable: true });
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest && event.target.closest("a[href]");
+      if (!link) return;
+      var href = link.getAttribute("href");
+      if (href.indexOf(home) === 0) {
+        event.preventDefault();
+        var rest = href.slice(home.length);
+        try { rest = decodeURIComponent(rest); } catch (e) { /* ignore */ }
+        send({ osil: "open", page: rest.indexOf("작업현황") >= 0 ? "work" : "home" });
+      } else if (/^https?:/i.test(href)) {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+    }, true);
+  }
+
+  function osilDocument(html) {
+    var json = function (value) { return JSON.stringify(value).replace(/</g, "\\u003c"); };
+    var head = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; " +
+      "script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'\">" +
+      "<script>(" + osilShim.toString() + ")(" + json(osilStored()) + "," + json(OSIL_HOME) + ")<\/script>";
+    var at = html.search(/<head[^>]*>/i);
+    if (at < 0) return head + html;
+    at = html.indexOf(">", at) + 1;
+    return html.slice(0, at) + head + html.slice(at);
+  }
+
+  function onOsilMessage(event) {
+    if (event.source !== $("#osil-frame").contentWindow || !event.data) return;
+    if (event.data.osil === "open") {
+      openOsil(event.data.page);
+    } else if (event.data.osil === "save" && OSIL_KEYS.indexOf(event.data.key) >= 0 &&
+               typeof event.data.value === "string" && event.data.value.length <= 200000) {
+      try { localStorage.setItem(event.data.key, event.data.value); } catch (e) { toast("메모를 저장하지 못했어요"); }
+    }
+  }
+
+  function closeOsil() {
+    osilTurn += 1;
+    $("#osil-frame").hidden = true;
+    $("#osil-frame").srcdoc = "";
+  }
+
+  function openOsil(page) {
+    osilPage = page === "work" ? "work" : "home";
+    var turn = osilTurn += 1;
+    var frame = $("#osil-frame");
+    var note = $("#osil-note");
+    document.querySelectorAll("#osil-pages [data-osil]").forEach(function (button) {
+      button.classList.toggle("is-active", button.getAttribute("data-osil") === osilPage);
+    });
+    frame.hidden = true;
+    note.hidden = false;
+    note.textContent = "불러오는 중…";
+    api("/api/osil/" + osilPage).then(function (data) {
+      if (turn !== osilTurn) return;
+      frame.srcdoc = osilDocument(String(data.html || ""));
+      frame.hidden = false;
+      note.hidden = true;
+    }).catch(function (err) {
+      if (turn !== osilTurn) return;
+      note.textContent = err.message || "오실장 화면을 불러오지 못했어요";
+    });
+  }
   /* ── 받는 AI 선택 ─────────────────────────────────────── */
   function setTarget(target) {
     state.target = TARGETS.indexOf(target) >= 0 ? target : "pickle";
@@ -1321,18 +1417,24 @@
     });
     $("#usage-refresh").addEventListener("click", function () { pollUsage(); });
 
+    document.querySelectorAll("#osil-pages [data-osil]").forEach(function (button) {
+      button.addEventListener("click", function () { openOsil(button.getAttribute("data-osil")); });
+    });
+    $("#osil-refresh").addEventListener("click", function () { openOsil(osilPage); });
+    window.addEventListener("message", onOsilMessage);
+
     document.addEventListener("visibilitychange", function () {
       if (document.hidden) return;
       if (state.tab === "instruct") pollInstruct();
       else if (state.tab === "room") pollRoom();
-      else pollUsage();
+      else if (state.tab === "usage") pollUsage();
     });
   }
 
   /* ── 시작 ─────────────────────────────────────────────── */
   function init() {
     var savedTab = sessionStorage.getItem(KEY.tab);
-    state.tab = (savedTab === "room" || savedTab === "usage") ? savedTab : "instruct";
+    state.tab = (savedTab === "room" || savedTab === "usage" || savedTab === "osil") ? savedTab : "instruct";
     var savedPeriod = sessionStorage.getItem(KEY.usagePeriod);
     state.usagePeriod = USAGE_PERIODS.indexOf(savedPeriod) >= 0 ? savedPeriod : "daily";
     state.mode = sessionStorage.getItem(KEY.mode) === "meeting" ? "meeting" : "single";
