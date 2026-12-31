@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';base-uri 'none';form-action 'none';script-src 'sha256-fUwlzRd93kVR0kVtaGRBdGBUx2ja0QsdK5n4JDCqu4E=' https://accounts.google.com/gsi/client;frame-src https://accounts.google.com;connect-src https://accounts.google.com https://wang.foresco.biz;style-src 'unsafe-inline' https://accounts.google.com">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>왕실장 | 조회 지시 승인</title>
+<style>body{font:16px/1.65 system-ui;background:#eef3f6;color:#163447;margin:0;padding:22px}main{background:white;border-radius:20px;margin:6vh auto;max-width:420px;padding:26px}h1{font-size:24px;line-height:1.4}small{color:#356775}#status{color:#075747;background:#e5f5f1;padding:14px;border-radius:12px}button{padding:12px;border:0;background:#164954;color:white;border-radius:10px;margin-right:8px}#login{min-height:44px}</style></head>
+<body><main><small>왕실장　/　회사 내부 전용</small>
+<h1>ERP 읽기 전용 조회 지시</h1>
+<p>회사 맥미니 담당자에게 최근 확정 마감일의 재고·생산·판매를 일보와 대조하도록 요청합니다. ERP는 변경하지 않습니다.</p>
+<p><b>아래 Google 계정으로 인증하면 지시 1건을 보냅니다.</b> 이미 접수된 요청은 상태만 확인합니다.</p>
+<div id="login"></div><p id="status" role="status">인증 준비 중…</p>
+<div hidden id="controls"><button id="check">상태 확인</button><button id="end">로그아웃</button></div>
+<small>ERP-RO-1231-2247 · 접수 후 5분간 상태 확인</small></main>
+<script>'use strict';
+const base='https://wang.foresco.biz', id='ERP-RO-1231-2247', target='foresco-chief';
+const message=id+' 회사 맥미니 담당자 전용. 승인된 회사 맥미니에서 조회 전용 권한이 확인될 때에만 ERP의 최근 확정 마감일 MDF 재고·생산·판매를 실제로 한 번 읽어 동일 범위 일보와 대조하세요. ERP와 운영 설정 변경 및 외부 위임 금지. 조건 불충족 시 중단하세요. 업무 결과에는 원장·수치·고객·인증정보를 제외하고 요청번호, 회사 맥미니 여부, 조회 시각, 마감일, 읽기 전용 확인 여부, 세 항목별 일치 여부 또는 중단 사유만 기록하세요.';
+const el=k=>document.getElementById(k), say=s=>el('status').textContent=s;
+let token='',busy=false,timer,until;
+async function api(path,body,missing=false){
+ const headers={'Content-Type':'application/json'};
+ if(token) headers.Authorization='Bearer '+token;
+ const r=await fetch(base+'/api/'+path,{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+ const data=await r.json();
+ if(missing && r.status===404 && data.detail==='Task not found')return null;
+ if(!r.ok)throw Error(String(r.status));
+ return data;
+}
+async function check(){
+ const v=await api('mcp/tools/relay_check_status',{task_id:id},true);
+ if(v && (!v.ok || v.task_id!==id || v.dedup_key!==id || v.target!==target || v.domain_scope!=='company'))throw Error('mismatch');
+ return v;
+}
+function show(v){
+ clearTimeout(timer);
+ if(!v){say('접수 기록을 확인하지 못했습니다. 중복 방지를 위해 자동 재발송하지 않습니다.');return}
+ if(v.status==='approval_required'){say('중계 서버의 추가 승인이 필요합니다. 아직 전달되지 않았습니다.');return}
+ if(v.status==='completed' && v.items?.length===1 && v.items[0].status==='done' && v.items[0].agent===target){
+ say('담당자 응답이 등록됐습니다. ERP 실조회 성공 여부는 내부 결과를 대조해야 합니다.');return}
+ if(v.status!=='dispatched'||v.item_ids?.length!==1){say('전달 상태 미확인 · 비서실에서 요청번호를 확인하세요.');return}
+ say('중계 서버 접수 완료 · 담당자 응답 대기 중');
+ if(Date.now()<until) timer=setTimeout(refresh,20000);
+}
+function fail(e){
+ say(e.message==='401'?'인증이 만료되었거나 거절되었습니다.':e.message==='403'?'현재 계정 또는 담당자에게 허용되지 않은 작업입니다.':'접수 여부 미확인 · 자동으로 다시 보내지 않습니다.');
+}
+async function refresh(){
+ if(!token||busy)return;
+ busy=true;
+ try{show(await check())}catch(e){fail(e)}finally{busy=false}
+}
+async function receive(r){
+ if(busy||token||!r?.credential)return;
+ busy=true;el('login').hidden=true;
+ try{
+ say('계정 및 기존 요청 확인 중…');
+ const auth=await api('auth/google',{id_token:r.credential});
+ if(!auth.ok||!auth.token)throw Error('401');
+ token=auth.token;el('controls').hidden=false;until=Date.now()+300000;
+ let v=await check();
+ if(!v){
+ const a=await api('mcp/tools/relay_dispatch_task',{target,domain_scope:'company',task_id:id,dedup_key:id,message,topic:'확정 마감 조회 대조'});
+ if(!a.ok||a.task_id!==id)throw Error('mismatch');
+ v=await check();
+ }
+ show(v);
+ }catch(e){fail(e);if(!token)el('login').hidden=false}finally{busy=false}
+}
+el('check').onclick=refresh;
+el('end').onclick=async()=>{
+ if(busy)return;
+ busy=true;clearTimeout(timer);
+ try{await api('auth/logout',{});say('세션이 종료됐습니다.')}catch{say('기기에서 인증 정보를 비웠습니다. 서버 로그아웃은 미확인입니다.')}
+ token='';el('controls').hidden=true;busy=false;
+};
+window.addEventListener('load',()=>{
+ if(window.top!==window.self||location.origin!=='https://harryseung-svg.github.io'||!window.google?.accounts?.id){say('공식 비서실 페이지에서 Google 로그인을 불러오지 못했습니다.');return}
+ google.accounts.id.initialize({client_id:'50423055743-t93rivabgdfmrr5an05un132c0uppjsr.apps.googleusercontent.com',auto_select:false,callback:receive});
+ google.accounts.id.renderButton(el('login'),{type:'standard',theme:'outline',size:'large',locale:'ko'});
+ say('인증 대기 중');
+});
+</script><script src="https://accounts.google.com/gsi/client" defer></script></body></html>
