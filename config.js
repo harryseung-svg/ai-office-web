@@ -9,5 +9,5 @@
  */
 window.APP_CONFIG = {
   GOOGLE_CLIENT_ID: "50423055743-t93rivabgdfmrr5an05un132c0uppjsr.apps.googleusercontent.com",
-  RELAY_URL: "https://ai-office-relay-znci.onrender.com",
+  RELAY_URL: "https://wang.foresco.biz",
 };
