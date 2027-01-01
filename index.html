@@ -77,11 +77,17 @@ function read(){
  catch{items=[];snap=original}
  localItems=items;foot.textContent='비서실에서 불러오는 중…'
 }
+let loadingDesk=false;
 async function reloadDesk(){
+ if(loadingDesk)return;
+ loadingDesk=true;
+ try{await readChanges()}finally{loadingDesk=false}
+}
+async function readChanges(){
  if(!modal.open||editing||pending||document.hidden||main.querySelector('input[type=search]')?.value)return;
  const g=++generation;
  const [a,b]=await Promise.allSettled([officeCall('planner'),officeCall('feed')])
- if(g!==generation||!modal.open||editing||pending)return;
+ if(g!==generation||!modal.open||editing||pending||document.hidden||main.querySelector('input[type=search]')?.value)return;
  const prior=rev,oldSource=source;
  if(a.status==='fulfilled'){rev=a.value.rev;items=a.value.items;failed=false}
  else failed=true;
@@ -89,9 +95,14 @@ async function reloadDesk(){
  const x=b.value;snap=x;source=new Date(x.ts*1000).toLocaleString('ko-KR')+(x.missing.length?' · '+x.missing.join(', ')+' 미확인':'')
  }else if(source){snap=null;source=''}
  foot.textContent=rev===null?msg:failed?'동기화 지연 · 다시 열어 주세요.':'비서실에 저장 · 모바일과 PC 공유';
- if(prior!==rev||oldSource!==source)render()
+ if(prior!==rev||oldSource!==source){
+  const scroll=main.scrollTop;
+  render();main.scrollTop=scroll
+ }
 }
-setInterval(reloadDesk,60000);
+setInterval(reloadDesk,15000);
+window.addEventListener('online',reloadDesk);
+window.addEventListener('pageshow',reloadDesk);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)reloadDesk()});
 async function save(next){
  if(pending)return;
@@ -214,13 +225,20 @@ let demo=false,account='',key='',jobs=[],mails=[],mode=0,state=-1,q='',selected=
 const watch=()=>{if(web&&(web.hidden||$('#exit')&&account&&document.querySelector('#who').textContent.trim()!==account))modal.close()};
 if(web){new MutationObserver(watch).observe(web,{attributes:true,attributeFilter:['hidden']});new MutationObserver(watch).observe(document.querySelector('#who'),{subtree:true,childList:true})}
 const officeCall=(...a)=>window.officeCall(...a);
-let feedInfo='',mailSource='';
-async function mailRefresh(){
+let feedInfo='',mailSource='',feedStamp=0,mailLoading=false;
+async function mailRefresh(manual=false){
+ if(mailLoading)return;
+ mailLoading=true;
+ try{await fetchMail(manual===true)}finally{mailLoading=false}
+}
+async function fetchMail(manual){
  const v=version
  if(demo||!modal.open||mode||editing||document.hidden)return;
  try{
  const x=await officeCall('feed')
  if(v!==version||demo||!modal.open||mode||editing)return;
+ if(!manual&&(feedStamp===x.ts||q||root.activeElement?.type==='search'))return;
+ feedStamp=x.ts;
  const keep=mails.filter(m=>!m.office)
  const a=x.mail.filter(m=>m.source!=='Gmail'||!keep.some(k=>k.id==='g:'+m.id)).map(m=>({
  office:true,source:m.source,id:m.source==='Gmail'?'g:'+m.id:'o:'+m.source+':'+m.id,
@@ -228,10 +246,15 @@ async function mailRefresh(){
  const stamp=new Date(x.ts*1000).toLocaleString('ko-KR')
  feedInfo=stamp+' 기준 · '+a.length+'건'+(x.missing.filter(z=>/메일|Gmail|Outlook/.test(z)).length?' · 일부 메일 미확인':'')
  mails=[...a,...keep].sort((a,b)=>(b.at||0)-(a.at||0))
- draw()
- }catch{if(v===version&&modal.open&&!mode&&!demo)notice('메일 목록 미확인 · SAP 경영 현황에서 Google 로그인을 확인하세요.')}
+ const scroll=main.scrollTop,listTop=$('.reader .list')?.scrollTop||0;
+ draw();main.scrollTop=scroll;if($('.reader .list'))$('.reader .list').scrollTop=listTop
+ }catch{feedStamp=0;if(v===version&&modal.open&&!mode&&!demo)notice('메일 목록 미확인 · SAP 경영 현황에서 Google 로그인을 확인하세요.')}
 }
-setInterval(()=>{if(modal.open&&!mode&&!editing&&!demo&&!q)mailRefresh()},60000)
+function pollInbox(){if(modal.open&&!mode&&!editing&&!demo&&!q&&!document.hidden)return mailRefresh()}
+setInterval(pollInbox,15000);
+document.addEventListener('visibilitychange',pollInbox);
+window.addEventListener('online',pollInbox);
+window.addEventListener('pageshow',pollInbox);
 function originLink(m){
  if(m.id.startsWith('g:'))return gLink(m.id)
  if(m.source==='iCloud')return '<a class="soft" target="_blank" rel="noopener noreferrer" href="https://www.icloud.com/mail/">iCloud 메일 열기 ↗</a>'
@@ -244,10 +267,10 @@ function examples(){
 }
 function read(){try{jobs=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(jobs))throw Error()}catch{jobs=[];notice('저장된 업무를 불러오지 못했습니다. 브라우저 저장 설정을 확인하세요.')}}
 function persist(next){if(!demo)try{localStorage.setItem(key,JSON.stringify(next))}catch{notice('저장 실패 · 브라우저 저장 공간을 확인하세요.');return false}jobs=next;return true}
-function cleanup(){mailSource='';feedInfo='';version++;mails=[];jobs=[];selected=null;account='';token='';key='';main.replaceChildren();editing=false;demo=false;notice('')}
+function cleanup(){feedStamp=0;mailSource='';feedInfo='';version++;mails=[];jobs=[];selected=null;account='';token='';key='';main.replaceChildren();editing=false;demo=false;notice('')}
 function allow(){return !editing||confirm('저장하지 않은 내용을 닫을까요?')}
 function start(m){cleanup();account=web?document.querySelector('#who').textContent.trim():'local';if(!account)return;key='fo.desk.v1.'+account;read();modal.showModal();tab(m)}
-function tab(m){if(!allow())return;editing=false;mode=m;state=-1;selected=null;box='all';q='';draw();if(!m&&!demo)mailRefresh()}
+function tab(m){if(!allow())return;editing=false;mode=m;state=-1;selected=null;box='all';q='';draw();if(!m&&!demo)mailRefresh(true)}
 $('#mail').onclick=()=>start(0);$('#work').onclick=()=>start(1);$('#exit').onclick=()=>{if(allow())modal.close()};modal.oncancel=e=>{if(!allow())e.preventDefault()};modal.onclose=cleanup;
 root.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>tab(i));
 $('#demo').onclick=()=>{if(!allow())return;version++;editing=false;demo=!demo;mails=[];token='';if(demo)examples();else read();tab(mode)};
@@ -283,7 +306,7 @@ function gLink(id){return '<a class="soft" target="_blank" rel="noopener norefer
 function inbox(){
  main.insertAdjacentHTML('beforeend','<div class="row"><h3>메일함</h3><div class="actions">'+(demo?'':(web?'<button id="allMail">통합 새로고침</button><a class="soft" href="mailto:">메일 쓰기 ↗</a><a class="soft" target="_blank" rel="noopener noreferrer" href="https://www.icloud.com/mail/">iCloud ↗</a><a class="soft" target="_blank" rel="noopener noreferrer" href="https://outlook.office.com/mail/">Outlook ↗</a><button class="primary" id="gmail">'+(token?'새로고침':'개인 Gmail 연결')+'</button>':'')+'<label class="file">메일 열기<input type="file" multiple accept=".eml,message/rfc822"></label><a class="soft" target="_blank" rel="noopener noreferrer" href="https://mail.google.com/mail/u/">Gmail ↗</a>')+'</div></div><p class="sub" style="margin-top:9px">'+(demo?'선택한 메일을 업무로 등록해 보세요.':(web?'개인 Gmail 읽기 전용 · 받은편지함/보낸편지함 최근 각 10건':'개인 메일 파일(.eml) 열기')+' · 통합 목록 '+esc(feedInfo||'연결 확인 중'))+'</p><div class="filters"><input type="search" aria-label="메일 검색" placeholder="제목 · 보낸 사람 검색" value="'+esc(q)+'"><select aria-label="메일 분류">'+['전체','받은 메일','보낸 메일','안 읽은 메일','업무 연계'].map((v,i)=>'<option value="'+i+'" '+(+box===i?'selected':'')+'>'+v+'</option>').join('')+'</select></div><div class="reader"><div class="list"></div><div class="panel"></div></div>');
  const current=version;
- if(!demo){if(web){$('#allMail').onclick=mailRefresh;$('#gmail').onclick=connect;}$('.file input').onchange=async e=>{const files=[...e.target.files];e.target.value='';if(!files.length)return;if(files.length>20||files.some(f=>f.size>5e6))return notice('한 번에 20개, 파일당 5MB까지 지원합니다.');
+ if(!demo){if(web){$('#allMail').onclick=()=>mailRefresh(true);$('#gmail').onclick=connect;}$('.file input').onchange=async e=>{const files=[...e.target.files];e.target.value='';if(!files.length)return;if(files.length>20||files.some(f=>f.size>5e6))return notice('한 번에 20개, 파일당 5MB까지 지원합니다.');
  try{const entries=await Promise.all(files.map(parseMail));if(current!==version)return;mails=[...new Map([...entries,...mails].map(x=>[x.id,x])).values()];if(!mode)tab(0)}catch{if(current===version)notice('파일을 확인해 주세요. 표준 .eml 메일 파일만 열 수 있습니다.')}}}
  if(!demo){
  const picker=document.createElement('select');picker.setAttribute('aria-label','메일 계정');
