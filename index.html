@@ -68,19 +68,77 @@ const label=['iCloud 일정','메모','할 일'],icons=['M4 5h16v16H4zM8 3v4M16 
 const day=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 let tab=0, date=day(new Date()), key='', items=[],snap,filter=0,editing=false;
 const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const msg='이 브라우저에만 저장됩니다. 사이트 데이터 삭제 시 기록도 지워집니다.';
-function read(){try{let data=JSON.parse(localStorage.getItem(key)||'{}');items=data.items||[];snap=data.snap||original;foot.textContent=msg}catch{items=[];snap=original;foot.textContent='저장소에 접근할 수 없습니다.'}}
-function save(next,calendar=snap){
- try{localStorage.setItem(key,JSON.stringify({items:next,snap:calendar===original?null:calendar}));items=next;snap=calendar;render();return true}
- catch{foot.textContent='저장 실패 · 브라우저 저장 권한과 용량을 확인해 주세요.';return false}
+async function officeCall(route,body){
+ const s=JSON.parse(sessionStorage.getItem('aiOffice.session')||'{}')
+ if(!s.token||s.expiresAt<Date.now()||s.email!==document.querySelector('#who').textContent.trim())throw Error()
+ const base=new URL(window.APP_CONFIG.RELAY_URL,location.href)
+ if(base.origin!=='https://wang.foresco.biz')throw Error()
+ const r=await fetch(base.origin+'/api/office/'+route,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+s.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)})
+ if(!r.ok)throw Object.assign(Error(),{status:r.status})
+ const x=await r.json()
+ if(JSON.parse(sessionStorage.getItem('aiOffice.session')||'{}').token!==s.token)throw Error()
+ return x
 }
-function close(){if(editing&&!confirm('작성 중인 내용을 닫을까요?'))return;modal.close();main.replaceChildren();items=[];snap=null;editing=false}
+let rev=null,localItems=[],pending=false,generation=0,source='',failed=false;
+const msg='기기에만 저장 · 비서실 연결 대기';
+function read(){
+ rev=null;pending=false;failed=false;source='';generation++;
+ try{const d=JSON.parse(localStorage.getItem(key)||'{}');items=Array.isArray(d.items)?d.items:[];snap=d.snap||original}
+ catch{items=[];snap=original}
+ localItems=items;foot.textContent='비서실에서 불러오는 중…'
+}
+async function reloadDesk(){
+ if(!modal.open||editing||pending||document.hidden||main.querySelector('input[type=search]')?.value)return;
+ const g=++generation;
+ const [a,b]=await Promise.allSettled([officeCall('planner'),officeCall('feed')])
+ if(g!==generation||!modal.open||editing||pending)return;
+ const prior=rev,oldSource=source;
+ if(a.status==='fulfilled'){rev=a.value.rev;items=a.value.items;failed=false}
+ else failed=true;
+ if(b.status==='fulfilled'){
+ const x=b.value;snap=x;source=new Date(x.ts*1000).toLocaleString('ko-KR')+(x.missing.length?' · '+x.missing.join(', ')+' 미확인':'')
+ }else if(source){snap=null;source=''}
+ foot.textContent=rev===null?msg:failed?'동기화 지연 · 다시 열어 주세요.':'비서실에 저장 · 모바일과 PC 공유';
+ if(prior!==rev||oldSource!==source)render()
+}
+setInterval(reloadDesk,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)reloadDesk()});
+async function save(next){
+ if(pending)return;
+ if(rev===null){
+ if(!confirm('서버에 연결되지 않았습니다. 이 기기에만 저장할까요?'))return;
+ try{let d=JSON.parse(localStorage.getItem(key)||'{}');d.items=next;localStorage.setItem(key,JSON.stringify(d));items=localItems=next;render();foot.textContent=msg}catch{foot.textContent='기기에 저장하지 못했습니다.'}
+ return
+ }
+ const g=++generation;pending=true;
+ foot.textContent='저장 중…'
+ try{
+ const d=await officeCall('planner',{rev,items:next})
+ if(g!==generation||!modal.open)return;
+ rev=d.rev;items=d.items;render();foot.textContent='비서실 저장 완료 · 모바일과 PC 공유'
+ }catch(e){if(g===generation)foot.textContent=e.status===409?'다른 기기에서 변경했습니다. 작성 내용을 복사한 뒤 다시 열어 주세요.':'저장 실패 · 내용을 복사하고 연결을 확인하세요.'}
+ finally{if(g===generation)pending=false}
+}
+function transfer(){
+ if(rev===null||!localItems.length)return;
+ const fresh=localItems.filter(x=>!items.some(y=>y.tab===x.tab&&y.due===x.due&&y.text===x.text))
+ if(!fresh.length)return;
+ const b=document.createElement('button');b.textContent='이 기기 기록 '+fresh.length+'건 가져오기';b.onclick=()=>{if(confirm('메모·할 일·일정을 비서실에 복사할까요? 기존 기록은 이 기기에 남습니다.'))save([...fresh,...items])};main.prepend(b)
+}
+function editEvent(x){
+ editing=true;main.innerHTML='<h3>비서실 일정</h3><label>시작 일시<input type="datetime-local"></label><label>제목<textarea maxlength="500" placeholder="일정 제목"></textarea></label><p class="sub">비서실에서 공유됩니다. iCloud 원본에는 기록되지 않습니다.</p><div class="row"><button id="cancel">취소</button>'+(x?'<button class="danger" id="del">삭제</button>':'')+'<button class="primary" id="save">저장</button></div>'
+ const t=$('textarea'),d=$('input');t.value=x?.text||'';d.value=x?.due||date+'T09:00'
+ $('#cancel').onclick=render;
+ if(x)$('#del').onclick=()=>{if(confirm('비서실 일정을 삭제할까요?'))save(items.filter(y=>y!==x))}
+ $('#save').onclick=()=>{if(!t.value.trim()||!d.value)return foot.textContent='일시와 제목을 입력하세요.';date=d.value.slice(0,10);save([{tab:0,text:t.value.trim(),due:d.value,at:day(new Date()),done:false},...items.filter(y=>y!==x)])}
+}
+function close(){if(pending&&!document.querySelector("#main-view").hidden)return; if(editing&&!confirm('작성 중인 내용을 닫을까요?'))return;generation++;modal.close();main.replaceChildren();items=[];localItems=[];rev=null;snap=null;editing=false}
 modal.oncancel=e=>{e.preventDefault();close()};$('#exit').onclick=close;
 if(web)new MutationObserver(()=>{if(document.querySelector('#main-view').hidden){editing=false;close()}}).observe(document.querySelector('#main-view'),{attributes:true,attributeFilter:['hidden']});
 root.querySelectorAll('nav').forEach(nav=>{nav.innerHTML=label.map((s,i)=>'<button><svg viewBox="0 0 24 24"><path d="'+icons[i]+'"/></svg>'+s+'</button>').join('');
 Array.from(nav.children).forEach((b,i)=>b.onclick=()=>{
 if(editing&&!confirm('작성 중인 내용을 닫을까요?'))return;
-if(!modal.open){const who=web?document.querySelector('#who').textContent.trim():'local';if(!who){alert('계정을 확인해 주세요.');return}key='foresco.planner.1.'+who;read();modal.showModal()}
+if(pending)return;if(!modal.open){const who=web?document.querySelector('#who').textContent.trim():'local';if(!who){alert('계정을 확인해 주세요.');return}key='foresco.planner.1.'+who;read();modal.showModal();reloadDesk()}
 tab=i;filter=0;render()})});
 function render(){
  editing=false;main.scrollTop=0;if(foot.textContent.startsWith('일정 '))foot.textContent=msg;
@@ -88,7 +146,7 @@ function render(){
  if(!tab)return calendar();
  let list=items.filter(x=>x.tab===tab), count=list.filter(x=>!x.done).length;
  main.innerHTML='<div class="row"><h3>'+(tab===1?'내 메모 '+list.length+'건':'남은 할 일 '+count+'건')+'</h3><button class="primary" id="add">＋ '+(tab===1?'새 메모':'할 일 추가')+'</button></div><input type="search" aria-label="검색" placeholder="내용 검색">'+(tab===2?'<div id="filters">'+['전체','진행 중','완료'].map((s,i)=>'<button class="'+(filter===i?'selected':'')+'">'+s+'</button>').join('')+'</div>':'')+'<div id="list"></div>';
- $('#add').onclick=()=>edit();$('input').oninput=draw;
+ transfer();$('#add').onclick=()=>edit();$('input').oninput=draw;
  root.querySelectorAll('#filters button').forEach((b,i)=>b.onclick=()=>{filter=i;render()});
  function draw(){
  const q=$('input').value.trim().toLowerCase();
@@ -104,20 +162,23 @@ function edit(x){
  $('#cancel').onclick=render;if(x)$('#del').onclick=()=>{if(confirm('삭제할까요?'))save(items.filter(y=>y!==x))};
  $('#save').onclick=()=>{if(!area.value.trim()){area.focus();return}let row={tab,text:area.value.trim(),due:$('input')?.value||'',at:day(new Date()),done:x?.done||false};filter=0;save([row,...items.filter(y=>y!==x)])}
 }
+function fileSave(x){try{const v=JSON.parse(localStorage.getItem(key)||'{}');v.snap=x;localStorage.setItem(key,JSON.stringify(v));snap=x;render();return true}catch{return false}}
 function events(d){
- if(!snap||d<snap.from||d>snap.until)return [];
+ const own=items.filter(x=>x.tab===0&&x.due.slice(0,10)===d).map(x=>[x.due,x.due,x.text,x]);if(!snap||d<snap.from||d>snap.until)return own;
  const lo=new Date(d+'T00:00:00'),hi=new Date(lo);hi.setDate(hi.getDate()+1);
- return snap.events.filter(([s,e])=>s.length===10?s<=d&&d<e:new Date(s)<hi&&Math.max(+new Date(e),+new Date(s)+1)>lo)
+ return own.concat(snap.events.filter(([s,e])=>s.length===10?s<=d&&d<e:new Date(s)<hi&&Math.max(+new Date(e),+new Date(s)+1)>lo)).sort((a,b)=>a[0].localeCompare(b[0]))
 }
 function calendar(){
  let [y,m]=date.split('-').map(Number),days=new Date(y,m,0).getDate(),cells='<span></span>'.repeat(new Date(y,m-1,1).getDay());
  for(let i=1;i<=days;i++){let d=day(new Date(y,m-1,i));cells+='<button data-date="'+d+'" class="'+(d===date?'current ':'')+(events(d).length?'mark':'')+'">'+i+'</button>'}
- let rows=events(date).map(([s,e,t])=>'<div class="item"><span class="time">'+(s.length===10?'종일':day(new Date(s))!==date?'계속':new Date(s).toTimeString().slice(0,5))+'</span><div>'+safe(t)+'</div></div>').join('');
- main.innerHTML='<div class="row"><h3>iCloud 캘린더</h3><a href="https://www.icloud.com/calendar/" target="_blank" rel="noopener noreferrer">iCloud 열기 ↗</a></div><div class="box"><div class="row"><button id="prev" aria-label="이전 달">‹</button><b>'+y+'년 '+m+'월</b><button id="today">오늘</button><button id="next" aria-label="다음 달">›</button></div><div class="grid">'+Array.from('일월화수목금',s=>'<small>'+s+'</small>').join('')+'<small>토</small>'+cells+'</div></div><h3>'+m+'월 '+Number(date.slice(-2))+'일</h3>'+(rows||'<p class="sub">'+(!snap?'아래에서 비서실용 iCloud 일정 파일을 선택하세요.':date<snap.from||date>snap.until?'조회 기간 밖입니다.':'조회본에 일정이 없습니다.')+'</p>')+'<div class="sub">'+(snap?safe(snap.from)+' ~ '+safe(snap.until)+' · '+snap.events.length+'건<br>일부 캘린더 누락 가능 · 기기 시간 기준<br>':'')+'읽기 전용 조회본 · 실시간 동기화 꺼짐</div><div class="row"><button id="import" class="primary">일정 파일 불러오기</button><input hidden style="display:none" type="file" accept=".json,application/json">'+(snap&&snap!==original?'<button id="forget">불러온 일정 지우기</button>':'')+'</div>';
+ let rows=events(date).map(([s,e,t,x],idx)=>'<div class="item"><span class="time">'+(s.length===10?'종일':day(new Date(s))!==date?'계속':new Date(s).toTimeString().slice(0,5))+'</span><div>'+safe(t)+'</div>'+(x?'<button class="own" data-idx="'+idx+'">수정</button>':'')+'</div>').join('');
+ main.innerHTML='<div class="row"><h3>일정</h3><button class="primary" id="newEvent">＋ 일정</button><a href="https://www.icloud.com/calendar/" target="_blank" rel="noopener noreferrer">iCloud 열기 ↗</a></div><div class="box"><div class="row"><button id="prev" aria-label="이전 달">‹</button><b>'+y+'년 '+m+'월</b><button id="today">오늘</button><button id="next" aria-label="다음 달">›</button></div><div class="grid">'+Array.from('일월화수목금',s=>'<small>'+s+'</small>').join('')+'<small>토</small>'+cells+'</div></div><h3>'+m+'월 '+Number(date.slice(-2))+'일</h3>'+(rows||'<p class="sub">'+(!snap?'iCloud 일정 미확인 · 비서실 일정을 추가할 수 있습니다.':date<snap.from||date>snap.until?'조회 기간 밖입니다.':'조회본에 일정이 없습니다.')+'</p>')+'<div class="sub">'+(snap?safe(snap.from)+' ~ '+safe(snap.until)+' · '+snap.events.length+'건<br>일부 캘린더 누락 가능 · 기기 시간 기준<br>':'')+''+safe(source?'iCloud 조회 '+source:'기기 조회본 · iCloud 자동 연결 미확인')+'</div><div class="row"><button id="import" class="primary">일정 파일 불러오기</button><input hidden style="display:none" type="file" accept=".json,application/json">'+(snap&&snap!==original?'<button id="forget">불러온 일정 지우기</button>':'')+'</div>';
+ transfer();$('#newEvent').onclick=()=>editEvent();root.querySelectorAll('.own').forEach(b=>b.onclick=()=>editEvent(events(date)[Number(b.dataset.idx)][3]));
+ if(source){$('#import').hidden=true;if($('#forget'))$('#forget').hidden=true}
  const go=d=>{date=d;calendar()};
  $('#prev').onclick=()=>go(day(new Date(y,m-2,1)));$('#next').onclick=()=>go(day(new Date(y,m,1)));$('#today').onclick=()=>go(day(new Date()));
  root.querySelectorAll('[data-date]').forEach(b=>b.onclick=()=>go(b.dataset.date));
- if($('#forget'))$('#forget').onclick=()=>{if(confirm('이 브라우저에 불러온 일정만 지울까요?'))save(items,original)};
+ if($('#forget'))$('#forget').onclick=()=>{if(confirm('이 브라우저에 불러온 일정만 지울까요?'))fileSave(original)};
  $('#import').onclick=()=>$('input').click();
  $('input').onchange=async e=>{
  const f=e.target.files[0],k=key;if(!f)return;
@@ -126,7 +187,7 @@ function calendar(){
  if(data.type!=='foresco-icloud-1'||!valid(data.from)||!valid(data.until)||!Array.isArray(data.events)||data.events.length>3000||!data.events.every(a=>Array.isArray(a)&&a.length===3&&a.every(x=>typeof x==='string')&&a.slice(0,2).every(x=>Number.isFinite(Date.parse(x)))))throw Error();
  if(!modal.open||key!==k)return;
  if(date<data.from||date>data.until)date=data.from;
- if(save(items,data))foot.textContent='일정 '+data.events.length+'건을 이 브라우저에 저장했습니다.'
+ if(fileSave(data))foot.textContent='일정 '+data.events.length+'건을 이 브라우저에 저장했습니다.'
  }catch{foot.textContent='파일을 확인하세요. 비서실용 iCloud JSON만 지원합니다.'}
  }
 }
@@ -162,16 +223,51 @@ const modal=$('dialog'),main=$('main'),states=['예정','진행 중','회신 대
 let demo=false,account='',key='',jobs=[],mails=[],mode=0,state=-1,q='',selected=null,box='all',version=0,token='',expiry=0,editing=false;
 const watch=()=>{if(web&&(web.hidden||$('#exit')&&account&&document.querySelector('#who').textContent.trim()!==account))modal.close()};
 if(web){new MutationObserver(watch).observe(web,{attributes:true,attributeFilter:['hidden']});new MutationObserver(watch).observe(document.querySelector('#who'),{subtree:true,childList:true})}
+async function officeCall(route,body){
+ const s=JSON.parse(sessionStorage.getItem('aiOffice.session')||'{}')
+ if(!s.token||s.expiresAt<Date.now()||s.email!==document.querySelector('#who').textContent.trim())throw Error()
+ const base=new URL(window.APP_CONFIG.RELAY_URL,location.href)
+ if(base.origin!=='https://wang.foresco.biz')throw Error()
+ const r=await fetch(base.origin+'/api/office/'+route,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+s.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)})
+ if(!r.ok)throw Object.assign(Error(),{status:r.status})
+ const x=await r.json()
+ if(JSON.parse(sessionStorage.getItem('aiOffice.session')||'{}').token!==s.token)throw Error()
+ return x
+}
+let feedInfo='',mailSource='';
+async function mailRefresh(){
+ const v=version
+ if(demo||!modal.open||mode||editing||document.hidden)return;
+ try{
+ const x=await officeCall('feed')
+ if(v!==version||demo||!modal.open||mode||editing)return;
+ const keep=mails.filter(m=>!m.office)
+ const a=x.mail.filter(m=>m.source!=='Gmail'||!keep.some(k=>k.id==='g:'+m.id)).map(m=>({
+ office:true,source:m.source,id:m.source==='Gmail'?'g:'+m.id:'o:'+m.source+':'+m.id,
+ title:m.title,from:m.source+' · '+m.from,at:m.at,unread:m.unread,folder:'in',when:date(new Date(m.at)),body:'개인정보 보호를 위해 제목과 발신자만 동기화합니다. 아래에서 원문을 확인하세요.'}))
+ const stamp=new Date(x.ts*1000).toLocaleString('ko-KR')
+ feedInfo=stamp+' 기준 · '+a.length+'건'+(x.missing.filter(z=>/메일|Gmail|Outlook/.test(z)).length?' · 일부 메일 미확인':'')
+ mails=[...a,...keep].sort((a,b)=>(b.at||0)-(a.at||0))
+ draw()
+ }catch{if(v===version&&modal.open&&!mode&&!demo)notice('통합 메일 목록 미확인 · Gmail 연결 또는 메일 서비스 열기를 이용하세요.')}
+}
+setInterval(()=>{if(modal.open&&!mode&&!editing&&!demo&&!q)mailRefresh()},60000)
+function originLink(m){
+ if(m.id.startsWith('g:'))return gLink(m.id)
+ if(m.source==='iCloud')return '<a class="soft" target="_blank" rel="noopener noreferrer" href="https://www.icloud.com/mail/">iCloud 메일 열기 ↗</a>'
+ if(m.source==='Outlook')return '<a class="soft" target="_blank" rel="noopener noreferrer" href="https://outlook.office.com/mail/deeplink/read/'+encodeURIComponent(m.id.slice(10))+'">Outlook 원문 ↗</a>'
+ return ''
+}
 function examples(){
  mails=[['운영지원팀','현장 점검 일정 확인 요청','현장 점검은 목요일 오전으로 제안드립니다.\n참석 가능 여부와 담당자를 알려 주세요.'],['설비관리팀','설비 점검표 초안 공유','구역별 설비 점검표를 준비했습니다. 검토 후 보완할 항목을 알려 주세요.'],['기획팀','주간 업무보고 준비','다음 회의에서 진행 중인 업무와 기한이 지난 업무를 함께 확인할 예정입니다.']].map(([from,title,body],i)=>({id:'demo'+i,from,title,body,when:offset(-i),unread:i!==1,folder:'in'}));
  jobs=[['카메라 장비 현황 확인','시설 담당',2,2],['업무용 컴퓨터 인수 준비','전산 담당',1,0],['주간 보고서 검토','기획 담당',1,-1],['안전 점검 일정 확정','현장 담당',0,4],['담당자 연락망 정리','운영 담당',3,-2]].map(([title,owner,status,n],i)=>({id:String(i),title,owner,status,due:offset(n)}))
 }
 function read(){try{jobs=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(jobs))throw Error()}catch{jobs=[];notice('저장된 업무를 불러오지 못했습니다. 브라우저 저장 설정을 확인하세요.')}}
 function persist(next){if(!demo)try{localStorage.setItem(key,JSON.stringify(next))}catch{notice('저장 실패 · 브라우저 저장 공간을 확인하세요.');return false}jobs=next;return true}
-function cleanup(){version++;mails=[];jobs=[];selected=null;account='';token='';key='';main.replaceChildren();editing=false;demo=false;notice('')}
+function cleanup(){mailSource='';feedInfo='';version++;mails=[];jobs=[];selected=null;account='';token='';key='';main.replaceChildren();editing=false;demo=false;notice('')}
 function allow(){return !editing||confirm('저장하지 않은 내용을 닫을까요?')}
 function start(m){cleanup();account=web?document.querySelector('#who').textContent.trim():'local';if(!account)return;key='fo.desk.v1.'+account;read();modal.showModal();tab(m)}
-function tab(m){if(!allow())return;editing=false;mode=m;state=-1;selected=null;box='all';q='';draw()}
+function tab(m){if(!allow())return;editing=false;mode=m;state=-1;selected=null;box='all';q='';draw();if(!m&&!demo)mailRefresh()}
 $('#mail').onclick=()=>start(0);$('#work').onclick=()=>start(1);$('#exit').onclick=()=>{if(allow())modal.close()};modal.oncancel=e=>{if(!allow())e.preventDefault()};modal.onclose=cleanup;
 root.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>tab(i));
 $('#demo').onclick=()=>{if(!allow())return;version++;editing=false;demo=!demo;mails=[];token='';if(demo)examples();else read();tab(mode)};
@@ -205,19 +301,23 @@ function edit(j,m){
 }
 function gLink(id){return '<a class="soft" target="_blank" rel="noopener noreferrer" href="https://mail.google.com/mail/u/?authuser='+encodeURIComponent(account)+'#all/'+encodeURIComponent(id.slice(2))+'">원문 열기 ↗</a>'}
 function inbox(){
- main.insertAdjacentHTML('beforeend','<div class="row"><h3>메일함</h3><div class="actions">'+(demo?'':(web?'<button class="primary" id="gmail">'+(token?'새로고침':'개인 Gmail 연결')+'</button>':'')+'<label class="file">메일 열기<input type="file" multiple accept=".eml,message/rfc822"></label><a class="soft" target="_blank" rel="noopener noreferrer" href="https://mail.google.com/mail/u/">Gmail ↗</a>')+'</div></div><p class="sub" style="margin-top:9px">'+(demo?'선택한 메일을 업무로 등록해 보세요.':(web?'개인 Gmail 읽기 전용 · 받은편지함/보낸편지함 최근 각 10건':'개인 메일 파일(.eml) 열기')+' · 회사 메일은 맥미니 연동 대기')+'</p><div class="filters"><input type="search" aria-label="메일 검색" placeholder="제목 · 보낸 사람 검색" value="'+esc(q)+'"><select aria-label="메일 분류">'+['전체','받은 메일','보낸 메일','안 읽은 메일','업무 연계'].map((v,i)=>'<option value="'+i+'" '+(+box===i?'selected':'')+'>'+v+'</option>').join('')+'</select></div><div class="reader"><div class="list"></div><div class="panel"></div></div>');
+ main.insertAdjacentHTML('beforeend','<div class="row"><h3>메일함</h3><div class="actions">'+(demo?'':(web?'<button id="allMail">통합 새로고침</button><a class="soft" href="mailto:">메일 쓰기 ↗</a><a class="soft" target="_blank" rel="noopener noreferrer" href="https://www.icloud.com/mail/">iCloud ↗</a><a class="soft" target="_blank" rel="noopener noreferrer" href="https://outlook.office.com/mail/">Outlook ↗</a><button class="primary" id="gmail">'+(token?'새로고침':'개인 Gmail 연결')+'</button>':'')+'<label class="file">메일 열기<input type="file" multiple accept=".eml,message/rfc822"></label><a class="soft" target="_blank" rel="noopener noreferrer" href="https://mail.google.com/mail/u/">Gmail ↗</a>')+'</div></div><p class="sub" style="margin-top:9px">'+(demo?'선택한 메일을 업무로 등록해 보세요.':(web?'개인 Gmail 읽기 전용 · 받은편지함/보낸편지함 최근 각 10건':'개인 메일 파일(.eml) 열기')+' · 통합 목록 '+esc(feedInfo||'연결 확인 중'))+'</p><div class="filters"><input type="search" aria-label="메일 검색" placeholder="제목 · 보낸 사람 검색" value="'+esc(q)+'"><select aria-label="메일 분류">'+['전체','받은 메일','보낸 메일','안 읽은 메일','업무 연계'].map((v,i)=>'<option value="'+i+'" '+(+box===i?'selected':'')+'>'+v+'</option>').join('')+'</select></div><div class="reader"><div class="list"></div><div class="panel"></div></div>');
  const current=version;
- if(!demo){if(web)$('#gmail').onclick=connect;$('.file input').onchange=async e=>{const files=[...e.target.files];e.target.value='';if(!files.length)return;if(files.length>20||files.some(f=>f.size>5e6))return notice('한 번에 20개, 파일당 5MB까지 지원합니다.');
+ if(!demo){if(web){$('#allMail').onclick=mailRefresh;$('#gmail').onclick=connect;}$('.file input').onchange=async e=>{const files=[...e.target.files];e.target.value='';if(!files.length)return;if(files.length>20||files.some(f=>f.size>5e6))return notice('한 번에 20개, 파일당 5MB까지 지원합니다.');
  try{const entries=await Promise.all(files.map(parseMail));if(current!==version)return;mails=[...new Map([...entries,...mails].map(x=>[x.id,x])).values()];if(!mode)tab(0)}catch{if(current===version)notice('파일을 확인해 주세요. 표준 .eml 메일 파일만 열 수 있습니다.')}}}
+ if(!demo){
+ const picker=document.createElement('select');picker.setAttribute('aria-label','메일 계정');
+ for(const src of ['','Gmail','Outlook','iCloud'])picker.add(new Option(src||'전체 계정',src))
+ picker.value=mailSource;picker.onchange=()=>{mailSource=picker.value;selected=null;list()};$('.filters').before(picker)}
  $('.filters input').oninput=e=>{q=e.target.value;selected=null;list()};$('.filters select').onchange=e=>{box=e.target.value;selected=null;list()};
  function list(){
- const rows=mails.filter(m=>(+box===1?m.folder==='in':+box===2?m.folder==='out':+box===3?m.unread:+box===4?jobs.some(j=>j.link===m.id):true)&&[m.from,m.title].join(' ').toLowerCase().includes(q.toLowerCase()));
+ const rows=mails.filter(m=>!mailSource||m.source===mailSource||(mailSource==='Gmail'&&m.id.startsWith('g:'))).filter(m=>(+box===1?m.folder==='in':+box===2?m.folder==='out':+box===3?m.unread:+box===4?jobs.some(j=>j.link===m.id):true)&&[m.from,m.title].join(' ').toLowerCase().includes(q.toLowerCase()));
  const reader=$('.reader');reader.classList.toggle('reading',!!selected);let m=rows.find(x=>x.id===selected)||rows[0];
- $('.reader .list').innerHTML=rows.map(x=>'<button class="card letter '+(x===m?'active':'')+'"><div class="row"><small class="clip">'+(x.unread?'<span class="dot"></span>':'')+esc(x.from)+'</small><small style="flex:none">'+esc(x.when)+'</small></div><b>'+esc(x.title)+'</b><div class="clip sub">'+esc(x.body.slice(0,95))+'</div></button>').join('')||'<div class="panel empty"><h3>'+(mails.length?'검색 결과가 없습니다.':'개인 메일을 불러오세요.')+'</h3><p>'+(mails.length?'검색 조건을 바꿔 보세요.':'메일 열기에서 .eml 파일을 선택하세요. 메일 본문은 이 창을 닫으면 지워집니다.')+'</p></div>';
+ $('.reader .list').innerHTML=rows.map(x=>'<button class="card letter '+(x===m?'active':'')+'"><div class="row"><small class="clip">'+(x.unread?'<span class="dot"></span>':'')+esc(x.from)+'</small><small style="flex:none">'+esc(x.when)+'</small></div><b>'+esc(x.title)+'</b><div class="clip sub">'+esc(x.body.slice(0,95))+'</div></button>').join('')||'<div class="panel empty"><h3>'+(mails.length?'검색 결과가 없습니다.':'메일 목록을 확인해 주세요.')+'</h3><p>'+(mails.length?'검색 조건을 바꿔 보세요.':'메일 열기에서 .eml 파일을 선택하세요. 메일 본문은 이 창을 닫으면 지워집니다.')+'</p></div>';
  root.querySelectorAll('.letter').forEach((b,i)=>b.onclick=()=>{selected=rows[i].id;list();main.scrollTop=0});
  const detail=$('.reader > .panel');detail.hidden=!m;if(!m)return;
  const linked=jobs.find(j=>j.link===m.id);
- detail.innerHTML='<button class="only" id="prev">‹ 목록으로</button><div class="row"><span class="tag s1">'+(m.folder==='out'?'보낸 메일':'받은 메일')+'</span><small>'+esc(m.when)+'</small></div><h3 style="margin:12px 0 5px">'+esc(m.title)+'</h3><small>'+esc(m.from)+'</small><div class="text">'+esc(m.body)+'</div><div class="actions"><button id="convert" class="primary">'+(linked?'연결 업무 보기':'＋ 업무로 등록')+'</button>'+(m.id.startsWith('g:')?gLink(m.id):'')+'</div>';
+ detail.innerHTML='<button class="only" id="prev">‹ 목록으로</button><div class="row"><span class="tag s1">'+(m.folder==='out'?'보낸 메일':'받은 메일')+'</span><small>'+esc(m.when)+'</small></div><h3 style="margin:12px 0 5px">'+esc(m.title)+'</h3><small>'+esc(m.from)+'</small><div class="text">'+esc(m.body)+'</div><div class="actions"><button id="convert" class="primary">'+(linked?'연결 업무 보기':'＋ 업무로 등록')+'</button>'+originLink(m)+'</div>';
  $('#prev').onclick=()=>{selected=null;list()};$('#convert').onclick=()=>edit(linked,m)
  }list()
 }
@@ -675,6 +775,6 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
 
   <script src="config.js?v=20261216b"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=20270102erp"></script>
+  <script src="app.js?v=20270102desk"></script>
 </body>
 </html>
