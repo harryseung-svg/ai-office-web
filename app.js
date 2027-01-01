@@ -1325,7 +1325,58 @@
   }
 
   /* ── 타이머 ───────────────────────────────────────────── */
+  function mountERP(){
+    const host=document.createElement("div");
+    host.style.cssText="display:block;flex:none;margin:5px 10px";
+    $("#pr-review").after(host);
+    const root=host.attachShadow({mode:"closed"});
+    root.innerHTML=`<style>
+    :host{font:14px/1.5 system-ui;color:#fff}*{box-sizing:border-box}
+    button{font:inherit;cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:8px 14px}
+    #open{display:flex;align-items:center;justify-content:space-between;gap:5px;background:#07554e;color:white;width:100%}
+    #stamp{font-size:12px;color:#d6fff3}dialog{border:0;border-radius:18px;background:#f3f7f7;color:#14333c;width:min(94vw,850px);max-height:89dvh;padding:0;overflow:auto}
+    dialog::backdrop{background:#061821b8}header{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;background:#10333c;color:white;padding:12px 16px}
+    h2,h3{margin:0}h2{font-size:18px}header button{background:#ffffff20;color:white}
+    main{padding:14px;word-break:keep-all}#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+    section{border-radius:12px;background:white;padding:14px}article{display:grid;grid-template-columns:auto 1fr;align-items:center;border-top:1px solid #dde6e5;padding:10px 0;margin-top:6px}
+    strong,i{text-align:right;font-variant-numeric:tabular-nums;font-size:18px}small,footer{color:#536971}i{color:#08786b;font:13px monospace}footer{font-size:12px}#msg{margin-bottom:12px}
+    </style><button id="open"><b> SAP 경영 현황</b><span id="stamp">조회 중 ›</span></button>
+    <dialog aria-label="SAP 경영 현황"><header><h2>SAP 경영 현황</h2><button id="close">닫기 ×</button></header><main><div id="msg" role="status"></div><div id="cards"></div><footer></footer></main></dialog>`;
+    const q=s=>root.querySelector(s),dlg=q("dialog");
+    let busy=false,active=true;
+    function clear(msg){q("#cards").replaceChildren();q("footer").replaceChildren();q("#msg").textContent=msg;q("#stamp").textContent=msg+" ›"}
+    function add(parent,tag,str){const x=document.createElement(tag);x.textContent=str;parent.append(x);return x}
+    async function refresh(){
+      if(!active||busy||document.hidden)return;
+      busy=true;
+      try{
+        const d=await api("/api/office/erp");
+        if(!active)return;
+        if(!d||!d.rows||d.rows.length!==8){clear("최신 자료 미확인");return}
+        if(Date.now()/1000-d.ts>=2700){clear("갱신 지연 · "+d.stamp.slice(5,16));return}
+        clear("조회 "+d.stamp.slice(5,16));
+        q("#msg").textContent="SAP 조회 "+d.stamp+" · 30분 간격";
+        ["MDF","제재목"].forEach((name,j)=>{
+          const box=add(q("#cards"),"section","");add(box,"h3",name);
+          for(const row of d.rows.slice(4*j,4*j+4)){
+            const a=add(box,"article","");
+            ["span","strong","small","i"].forEach((tag,i)=>add(a,tag,row[i]));
+          }
+        });
+        d.notes.forEach(n=>add(q("footer"),"p",n));
+      }catch(e){if(active){clear(e.status===403?"열람 권한 없음":"연결 확인 필요");}}
+      finally{busy=false}
+    }
+    q("#open").onclick=()=>{dlg.showModal();refresh()};
+    q("#close").onclick=()=>dlg.close();
+    function visible(){if(document.hidden)clear("조회 대기");else refresh()}
+    document.addEventListener("visibilitychange",visible);
+    const timer=setInterval(refresh,60000);refresh();
+    return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",visible);dlg.close();host.remove()};
+  }
+  var unmountERP;
   function stopTimers() {
+    if(unmountERP){unmountERP();unmountERP=null;}
     if (state.timers.instruct) clearInterval(state.timers.instruct);
     if (state.timers.room) clearInterval(state.timers.room);
     if (state.timers.usage) clearInterval(state.timers.usage);
@@ -1336,6 +1387,7 @@
 
   function startTimers() {
     stopTimers();
+    unmountERP=mountERP();
     state.timers.instruct = setInterval(function () {
       if (state.tab === "instruct" && !document.hidden) pollInstruct();
     }, POLL.instruct);
