@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';base-uri 'none';form-action 'none';script-src 'sha256-VPlRlTabVB6oO7PQficIPzGGEaDLUR8WtG6AJG/SwPM=' https://accounts.google.com/gsi/client;frame-src https://accounts.google.com;connect-src https://accounts.google.com https://wang.foresco.biz;style-src 'unsafe-inline' https://accounts.google.com">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>왕실장 | 지시 상태 조회</title>
+<style>body{font:16px/1.65 system-ui;background:#eef3f6;color:#163447;margin:0;padding:22px}main{background:white;border-radius:20px;margin:6vh auto;max-width:420px;padding:26px}h1{font-size:24px;line-height:1.4}small{color:#356775}#status{color:#075747;background:#e5f5f1;padding:14px;border-radius:12px}button{padding:12px;border:0;background:#164954;color:white;border-radius:10px;margin-right:8px}#login{min-height:44px}</style></head>
+<body><main><small>왕실장　/　회사 내부 전용</small>
+<h1>ERP 조회 요청 처리 현황</h1>
+<p>기존 요청 1건의 접수 시각과 처리 상태를 확인합니다. 답변은 로그인한 화면에서만 확인하세요.</p>
+<p><b>비서실 Google 계정으로 인증하세요.</b> 새 지시를 보내지 않습니다.</p>
+<div id="login"></div><p id="status" role="status">인증 준비 중…</p>
+<details hidden id="detail"><summary>담당자 답변 열기 · 외부 공유 금지</summary><p id="reply" style="white-space:pre-wrap;overflow-wrap:anywhere"></p></details><div hidden id="controls"><button id="check">상태 확인</button><button id="end">로그아웃</button></div>
+<small>ERP-RO-1231-2247 · 인증 후 5분간 상태 확인</small></main>
+<script>'use strict';
+const base='https://wang.foresco.biz', id='ERP-RO-1231-2247', target='foresco-chief';
+const el=k=>document.getElementById(k), say=s=>el('status').textContent=s;
+let token='',busy=false,timer,until;
+async function api(path,body,missing=false){
+ const headers={'Content-Type':'application/json'};
+ if(token) headers.Authorization='Bearer '+token;
+ const r=await fetch(base+'/api/'+path,{method:'POST',redirect:'error',credentials:'omit',cache:'no-store',headers,body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});
+ const data=await r.json();
+ if(missing && r.status===404 && data.detail==='Task not found')return null;
+ if(!r.ok)throw Error(String(r.status));
+ return data;
+}
+async function check(){
+ const v=await api('mcp/tools/relay_check_status',{task_id:id},true);
+ if(v && (!v.ok || v.task_id!==id || v.dedup_key!==id || v.target!==target || v.domain_scope!=='company'))throw Error('mismatch');
+ return v;
+}
+function stamp(value){
+ const d=new Date(value);
+ return value && Number.isFinite(+d)? d.toLocaleString('ko-KR',{timeZone:'Asia/Seoul',hour12:false})+' KST':'시각 미확인';
+}
+async function show(v){
+ clearTimeout(timer);
+ if(!v){say('해당 번호의 접수 기록이 없습니다. 재발송하지 않았습니다.');return}
+ if(v.status==='approval_required'){say('추가 승인 대기 · 담당자 전달 전');return}
+ const start='서버 접수 '+stamp(v.created_at)+' · ';
+ if(!['completed','dispatched'].includes(v.status)||v.item_ids?.length!==1||!/^it_[0-9a-f]{12}$/.test(v.item_ids[0])){
+ say('담당자 전달 상태 미확인');return}
+ const r=await fetch(base+'/api/muse-chat/item/'+v.item_ids[0],{headers:{Authorization:'Bearer '+token},cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});
+ if(!r.ok){say(start+'항목 상세 확인 불가');return}
+ const data=await r.json(), row=data.item;
+ if(!data.ok||row?.id!==v.item_ids[0]||row.agent!==target||row.domain_scope!=='company'||!row.message?.startsWith(id+' ')){
+ say('기록 대조 불일치 · 수신 판정 보류');return}
+ if(row.status==='done'){
+ const source=row.answered_via==='agent-key'?'담당 비서 키로 등록된 답변':'등록된 답변 · 비서 키 미확인';
+ say(start+source+' '+stamp(row.replied_at)+' · ERP 실조회 별도 검증 필요');
+ if(typeof row.reply==='string' && row.reply.trim()){
+ el('reply').textContent=row.reply;el('detail').hidden=false;
+ }
+ return
+ }
+ say(start+(row.status==='pending'?(data.claimed===true?'처리권 확보 · 결과 대기':'대기 중 · 현재 처리권 확인 안 됨'):'처리 상태 미확인'));
+ if(Date.now()<until)timer=setTimeout(refresh,20000);
+}
+function fail(e){
+ say(e.message==='401'?'인증이 만료되었거나 거절되었습니다.':e.message==='403'?'현재 계정 또는 담당자에게 허용되지 않은 작업입니다.':'접수 여부 미확인 · 자동으로 다시 보내지 않습니다.');
+}
+async function refresh(){
+ if(!token||busy)return;
+ busy=true;
+ try{el('detail').hidden=true;el('reply').textContent='';await show(await check())}catch(e){fail(e)}finally{busy=false}
+}
+async function receive(r){
+ if(busy||token||!r?.credential)return;
+ busy=true;el('login').hidden=true;
+ try{
+ say('계정 및 기존 요청 확인 중…');
+ const auth=await api('auth/google',{id_token:r.credential});
+ if(!auth.ok||!auth.token)throw Error('401');
+ token=auth.token;el('controls').hidden=false;until=Date.now()+300000;
+ await show(await check());
+ }catch(e){fail(e);if(!token)el('login').hidden=false}finally{busy=false}
+}
+el('check').onclick=refresh;
+el('end').onclick=async()=>{
+ if(busy)return;
+ busy=true;clearTimeout(timer);
+ try{await api('auth/logout',{});say('세션이 종료됐습니다.')}catch{say('기기에서 인증 정보를 비웠습니다. 서버 로그아웃은 미확인입니다.')}
+ el('reply').textContent='';el('detail').hidden=true;token='';el('controls').hidden=true;busy=false;
+};
+window.addEventListener('load',()=>{
+ if(window.top!==window.self||location.origin!=='https://harryseung-svg.github.io'||!window.google?.accounts?.id){say('공식 비서실 페이지에서 Google 로그인을 불러오지 못했습니다.');return}
+ google.accounts.id.initialize({client_id:'50423055743-t93rivabgdfmrr5an05un132c0uppjsr.apps.googleusercontent.com',auto_select:false,callback:receive});
+ google.accounts.id.renderButton(el('login'),{type:'standard',theme:'outline',size:'large',locale:'ko'});
+ say('인증 대기 중');
+});
+</script><script src="https://accounts.google.com/gsi/client" defer></script></body></html>
