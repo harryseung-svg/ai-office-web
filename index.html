@@ -68,19 +68,9 @@ const label=['iCloud 일정','메모','할 일'],icons=['M4 5h16v16H4zM8 3v4M16 
 const day=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 let tab=0, date=day(new Date()), key='', items=[],snap,filter=0,editing=false;
 const safe=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-async function officeCall(route,body){
- const s=JSON.parse(sessionStorage.getItem('aiOffice.session')||'{}')
- if(!s.token||s.expiresAt<Date.now()||s.email!==document.querySelector('#who').textContent.trim())throw Error()
- const base=new URL(window.APP_CONFIG.RELAY_URL,location.href)
- if(base.origin!=='https://wang.foresco.biz')throw Error()
- const r=await fetch(base.origin+'/api/office/'+route,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+s.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)})
- if(!r.ok)throw Object.assign(Error(),{status:r.status})
- const x=await r.json()
- if(JSON.parse(sessionStorage.getItem('aiOffice.session')||'{}').token!==s.token)throw Error()
- return x
-}
+const officeCall=(...a)=>window.officeCall(...a);
 let rev=null,localItems=[],pending=false,generation=0,source='',failed=false;
-const msg='기기에만 저장 · 비서실 연결 대기';
+const msg='기기 저장 모드 · SAP 경영 현황에서 Google 로그인 확인';
 function read(){
  rev=null;pending=false;failed=false;source='';generation++;
  try{const d=JSON.parse(localStorage.getItem(key)||'{}');items=Array.isArray(d.items)?d.items:[];snap=d.snap||original}
@@ -223,17 +213,7 @@ const modal=$('dialog'),main=$('main'),states=['예정','진행 중','회신 대
 let demo=false,account='',key='',jobs=[],mails=[],mode=0,state=-1,q='',selected=null,box='all',version=0,token='',expiry=0,editing=false;
 const watch=()=>{if(web&&(web.hidden||$('#exit')&&account&&document.querySelector('#who').textContent.trim()!==account))modal.close()};
 if(web){new MutationObserver(watch).observe(web,{attributes:true,attributeFilter:['hidden']});new MutationObserver(watch).observe(document.querySelector('#who'),{subtree:true,childList:true})}
-async function officeCall(route,body){
- const s=JSON.parse(sessionStorage.getItem('aiOffice.session')||'{}')
- if(!s.token||s.expiresAt<Date.now()||s.email!==document.querySelector('#who').textContent.trim())throw Error()
- const base=new URL(window.APP_CONFIG.RELAY_URL,location.href)
- if(base.origin!=='https://wang.foresco.biz')throw Error()
- const r=await fetch(base.origin+'/api/office/'+route,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+s.token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)})
- if(!r.ok)throw Object.assign(Error(),{status:r.status})
- const x=await r.json()
- if(JSON.parse(sessionStorage.getItem('aiOffice.session')||'{}').token!==s.token)throw Error()
- return x
-}
+const officeCall=(...a)=>window.officeCall(...a);
 let feedInfo='',mailSource='';
 async function mailRefresh(){
  const v=version
@@ -249,7 +229,7 @@ async function mailRefresh(){
  feedInfo=stamp+' 기준 · '+a.length+'건'+(x.missing.filter(z=>/메일|Gmail|Outlook/.test(z)).length?' · 일부 메일 미확인':'')
  mails=[...a,...keep].sort((a,b)=>(b.at||0)-(a.at||0))
  draw()
- }catch{if(v===version&&modal.open&&!mode&&!demo)notice('통합 메일 목록 미확인 · Gmail 연결 또는 메일 서비스 열기를 이용하세요.')}
+ }catch{if(v===version&&modal.open&&!mode&&!demo)notice('메일 목록 미확인 · SAP 경영 현황에서 Google 로그인을 확인하세요.')}
 }
 setInterval(()=>{if(modal.open&&!mode&&!editing&&!demo&&!q)mailRefresh()},60000)
 function originLink(m){
@@ -775,6 +755,6 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
 
   <script src="config.js?v=20261216b"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=20270102desk"></script>
+  <script src="app.js?v=20270102office2"></script>
 </body>
 </html>
