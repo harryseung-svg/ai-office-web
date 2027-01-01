@@ -166,6 +166,7 @@
   }
 
   function clearSession() {
+    if(state.session?.officeToken)fetch(officeOrigin+"/api/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+state.session.officeToken},credentials:"omit",redirect:"error",keepalive:true}).catch(()=>{});
     state.session = null;
     try { sessionStorage.removeItem(KEY.session); } catch (e) { /* ignore */ }
   }
@@ -284,12 +285,36 @@
     }, 250);
   }
 
+  // A separate normal Google session for personal features. Never forward the chat token.
+  const officeOrigin="https://ai-office-relay-znci.onrender.com";
+  async function officeLogin(credential,user){
+    try{
+      const r=await fetch(officeOrigin+"/api/auth/google",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id_token:credential}),credentials:"omit",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(14000)});
+      if(!r.ok)return;
+      const d=await r.json();
+      if(d.email===user.email&&d.token&&state.session===user){
+        user.officeToken=d.token;
+        sessionStorage.setItem(KEY.session,JSON.stringify(user));
+      }
+    }catch{}
+  }
+  window.officeCall=async function(route,body){
+    const s=state.session;
+    if(!s||!s.officeToken||s.expiresAt<Date.now())throw appError("auth","로그인 필요",401);
+    if(!["planner","feed","erp"].includes(route))throw Error();
+    const r=await fetch(officeOrigin+"/api/office/"+route,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+s.officeToken,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,cache:"no-store",redirect:"error",credentials:"omit",signal:AbortSignal.timeout(20000)});
+    if(!r.ok)throw appError("api","조회 실패",r.status);
+    const x=await r.json();
+    if(state.session!==s)throw Error();
+    return x;
+  };
   function onCredential(response) {
     if (!response || !response.credential) return;
     api("/api/auth/google", { method: "POST", body: { id_token: response.credential } })
-      .then(function (data) {
-        state.session = saveSession(data);
-        enterApp();
+      .then(async function (data) {
+        const user=state.session=saveSession(data);
+        await officeLogin(response.credential,user);
+        if(state.session===user)enterApp();
       })
       .catch(function (err) {
         if (err.kind === "setup") showLogin("RELAY_URL이 설정되지 않았습니다.");
@@ -1343,14 +1368,14 @@
     </style><button id="open"><b> SAP 경영 현황</b><span id="stamp">조회 중 ›</span></button>
     <dialog aria-label="SAP 경영 현황"><header><h2>SAP 경영 현황</h2><button id="close">닫기 ×</button></header><main><div id="msg" role="status"></div><div id="cards"></div><footer></footer></main></dialog>`;
     const q=s=>root.querySelector(s),dlg=q("dialog");
-    let busy=false,active=true;
+    let busy=false,active=true,needsLogin=!state.session?.officeToken;
     function clear(msg){q("#cards").replaceChildren();q("footer").replaceChildren();q("#msg").textContent=msg;q("#stamp").textContent=msg+" ›"}
     function add(parent,tag,str){const x=document.createElement(tag);x.textContent=str;parent.append(x);return x}
     async function refresh(){
       if(!active||busy||document.hidden)return;
       busy=true;
       try{
-        const d=await api("/api/office/erp");
+        const d=await window.officeCall("erp");
         if(!active)return;
         if(!d||!d.rows||d.rows.length!==8){clear("최신 자료 미확인");return}
         if(Date.now()/1000-d.ts>=2700){clear("갱신 지연 · "+d.stamp.slice(5,16));return}
@@ -1364,10 +1389,10 @@
           }
         });
         d.notes.forEach(n=>add(q("footer"),"p",n));
-      }catch(e){if(active){clear(e.status===403?"열람 권한 없음":"연결 확인 필요");}}
+      }catch(e){if(active){needsLogin=e.status===401;clear(needsLogin?"Google 다시 로그인":e.status===403?"열람 권한 없음":e.status===503?"자료 갱신 대기":"연결 재시도 중");}}
       finally{busy=false}
     }
-    q("#open").onclick=()=>{dlg.showModal();refresh()};
+    q("#open").onclick=()=>{if(needsLogin){clearSession();showLogin("일정·메모·메일과 SAP를 연결하려면 회장님 Google 계정으로 로그인하세요.");return}dlg.showModal();refresh()};
     q("#close").onclick=()=>dlg.close();
     function visible(){if(document.hidden)clear("조회 대기");else refresh()}
     document.addEventListener("visibilitychange",visible);
