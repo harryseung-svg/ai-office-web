@@ -1,8 +1,8 @@
-/* AI 비서실 — 앱 로직 (5인 통합 비서실 · 오실장 / 메타 뮤즈 / 듀실장 / ChatGPT Dot / Foresco Chief)
+/* AI 비서실 — 앱 로직 (4인 통합 비서실 · 오실장 / 메타 뮤즈 / 듀실장 / ChatGPT Dot)
  *
  * · 구글 로그인(GSI) → 24시간 세션 토큰은 sessionStorage에만 저장
- * · 비서실 지시 : 25초 폴링, 화면에 보이면 자동 확인(ack), 받는 AI 선택(전체·뮤즈·오실장·듀실장·Dot·Chief)
- * · 에이전트 채팅방 : 28초 피드 동기화, 5인 말풍선·색 배지, 자동 회의 참가자·턴 선택
+ * · 비서실 지시 : 25초 폴링, 화면에 보이면 자동 확인(ack), 받는 AI 선택(전체·뮤즈·오실장·듀실장·Dot)
+ * · 에이전트 채팅방 : 28초 피드 동기화, 4인 말풍선·색 배지, 자동 회의 참가자·턴 선택
  * · 토큰·비용 : GET /api/usage — 일별/월별/누적, 비서별/모델별, 미확인 배지, 월 $20 상한 게이지
  */
 (function () {
@@ -28,8 +28,8 @@
   /* 자동 회의 1턴 말풍선에서 "[자동 회의 1/4] 주제:" 접두를 떼어냅니다. */
   var MEETING_PREFIX = /^\s*\[자동 회의\s*\d+\s*\/\s*\d+\]\s*(?:주제\s*[:：])?\s*/;
 
-  /* 다섯 비서 — 서버 item.agent 값이 열쇠입니다. */
-  var AGENTS = ["muse", "pickle", "claude-duet", "dot", "foresco-chief"];
+  /* 네 비서 — 서버 item.agent 값이 열쇠입니다. */
+  var AGENTS = ["muse", "pickle", "claude-duet", "dot"];
   var AGENT_META = {
     muse: { name: "메타 뮤즈", short: "뮤즈", avatar: "🎼", cls: "muse", bubble: "bubble--muse" },
     pickle: { name: "오실장", short: "오실장", avatar: "🥒", cls: "pickle", bubble: "bubble--pickle" },
@@ -48,7 +48,7 @@
     "foresco-chief": "foresco-chief",
   };
 
-  var TARGETS = ["all", "muse", "pickle", "claude-duet", "dot", "foresco-chief"];
+  var TARGETS = ["all", "muse", "pickle", "claude-duet", "dot"];
 
   var state = {
     session: null,
@@ -112,7 +112,7 @@
   }
 
   function targetMeta(target) {
-    if (target === "all") return { name: "전체 5명", short: "전체", avatar: "👥", cls: "all" };
+    if (target === "all") return { name: "전체 4명", short: "전체", avatar: "👥", cls: "all" };
     return AGENT_META[target] || AGENT_META.pickle;
   }
 
@@ -326,10 +326,11 @@
 
   /* ── 화면 전환 ────────────────────────────────────────── */
   function enterApp() {
+    chooseDirect("wang");
     $("#login-view").hidden = true;
     $("#main-view").hidden = false;
     $("#who").textContent = (state.session && state.session.email) || "";
-    setTab(state.tab || "instruct");
+    setTab("instruct");
     setTarget(state.target);
     setParticipants(state.agents);
     setMode(state.mode);
@@ -465,10 +466,27 @@
         buttons[i].getAttribute("data-target") === state.target
       );
     }
-    var meta = targetMeta(state.target);
-    $("#instruct-input").placeholder = state.target === "all"
-      ? "다섯 비서에게 함께 묻습니다 (각자 따로 답합니다)"
-      : meta.name + "에게 한 번 묻습니다";
+  }
+
+  const directAgents=['muse','pickle','claude-duet','dot'];
+  let direct='wang';
+  function chooseDirect(id){
+    direct=directAgents.includes(id)||id==='all'?id:'wang';
+    const isW=direct==='wang', title=isW?'왕실장':direct==='all'?'비서 4명':targetMeta(direct).short;
+    document.querySelectorAll('#target-picks [data-direct]').forEach(b=>{
+      const on=b.dataset.direct===direct;
+      b.classList.toggle('is-active',on);
+      b.setAttribute('aria-pressed',String(on));
+      if(b.dataset.direct==='wang')b.style.cssText=on?'background:#ffda77;color:#302402;border-color:#ffda77;font-weight:750':'';
+    });
+    const select=$('#instruct-form .task-scope');
+    select.hidden=isW;select.disabled=isW;
+    $('#instruct-input').placeholder=title+'에게 '+(isW?'지시할 내용을 입력하세요':'질문하세요');
+    $('#instruct-hint').textContent=isW?'왕실장 전용 · 답변은 상단 왕실장에서 확인 · 민감정보 입력 금지':direct==='all'?'뮤즈 · 오실장 · 듀실장 · Dot에게 각각 전달':title+'에게만 전달';
+    const send=$('#instruct-send');
+    send.textContent=isW?'지시 보내기':title+' 전송';
+    send.setAttribute('aria-label',isW?'왕실장 지시 보내기':title+' 전송');
+    send.style.cssText=isW?'background:#ffda77;color:#302402;padding:0 12px':'padding:0 10px';
   }
 
   /* ── 자동 회의 참가자 ─────────────────────────────────── */
@@ -583,8 +601,8 @@
         state.agents.length + "명(" + agentNames(state.agents) + ")이 차례로 답합니다";
     } else {
       if (state.target === "all") {
-        input.placeholder = "다섯 비서에게 함께 물어보세요";
-        hint.textContent = "1회 질문 · 다섯 비서가 각각 따로 답합니다";
+        input.placeholder = "네 비서에게 함께 물어보세요";
+        hint.textContent = "1회 질문 · 네 비서가 각각 따로 답합니다";
       } else {
         var meta = targetMeta(state.target);
         input.placeholder = meta.name + "에게 물어보세요";
@@ -614,7 +632,7 @@
   /* ── 비서실 지시 ──────────────────────────────────────── */
   function isInstructItem(item) {
     if (item.meeting_id) return false;
-    return Boolean(item.agent ? AGENT_META[item.agent] : SOURCE_AGENT[item.source]);
+    return AGENTS.includes(item.agent || SOURCE_AGENT[item.source]);
   }
 
   function pollInstruct() {
@@ -736,8 +754,12 @@
     var input = $("#instruct-input");
     var text = input.value.trim();
     if (!text) return;
+    if(direct==='wang'){
+      if(!wang){toast('왕실장 화면을 준비 중입니다.');return}
+      wang.compose(input,true);return;
+    }
     if(wang && /왕\s*실장/.test(text)){
-      const recipient=targetMeta(state.target).name;
+      const recipient=direct==='all'?'비서 4명':targetMeta(direct).name;
       if(!confirm('현재 받는 AI는 '+recipient+'입니다. 왕실장에게는 전달되지 않습니다.\n\n현재 수신자에게 보내려면 확인을 누르세요. 취소하면 전송 없이 왕실장 지시 화면을 엽니다.')){
         wang.compose(input);
         return;
@@ -745,30 +767,28 @@
     }
     var scope = selectedScope(input);
     if (!scope) return;
-    state.sending = true;
-    $("#instruct-send").disabled = true;
-    api("/api/muse-chat/send", {
-      method: "POST",
-      body: { domain_scope: scope.value, message: text, target: state.target, meeting_turns: 1 },
-    }).then(function (data) {
-      scope.value = "";
-      input.value = "";
-      autoGrow(input);
-      var count = (data && data.count) || 1;
-      if (count > 1) toast(count + "명에게 보냈어요 · 각자 답합니다");
-      return pollInstruct();
-    }).catch(function (err) {
-      toast(err.kind === "setup" ? "RELAY_URL이 설정되지 않았습니다" : (err.message || "보내지 못했어요"));
-    }).then(function () {
-      state.sending = false;
-      $("#instruct-send").disabled = false;
-    });
+    const recipients=direct==='all'?directAgents.slice():[direct];
+    if(!recipients.every(x=>directAgents.includes(x)))return;
+    if(recipients.length>1&&scope.value!=='general'){toast('비서 4명에게는 일반 업무만 보낼 수 있습니다.');return}
+    state.sending=true;
+    input.readOnly=true;
+    $("#instruct-send").disabled=true;
+    Promise.allSettled(recipients.map(target=>api("/api/muse-chat/send", {
+      method:"POST",body:{domain_scope:scope.value,message:text,target,meeting_turns:1}
+    }))).then(results=>{
+      const failed=recipients.filter((_,i)=>results[i].status==='rejected');
+      if(failed.length<recipients.length){
+        scope.value='';input.value='';autoGrow(input);pollInstruct();
+      }
+      if(failed.length)toast('전달 미확인 · '+failed.map(x=>targetMeta(x).short).join(', '));
+      else toast(recipients.length+'명에게 전달했습니다.');
+    }).finally(()=>{state.sending=false;input.readOnly=false;$("#instruct-send").disabled=false});
   }
 
   /* ── 에이전트 채팅방 ──────────────────────────────────── */
   function pollRoom() {
     return api("/api/agent-chat/feed?limit=100").then(function (data) {
-      state.roomItems = (data && data.items) || [];
+      state.roomItems = ((data && data.items) || []).filter(x=>agentKeyOf(x)!=="foresco-chief");
       state.lastRoomAt = new Date().toISOString();
       renderRoom();
       renderPendingChips(state.roomItems);
@@ -955,18 +975,27 @@
       if (state.agents.length < 2) { toast("참가 AI를 두 명 이상 골라 주세요"); return; }
       body.participants = state.agents.slice();
     } else {
+      if(state.target==='all'&&scope.value!=='general'){toast('비서 4명에게는 일반 업무만 보낼 수 있습니다.');return}
       body.target = state.target;
     }
 
     state.sending = true;
     $("#room-send").disabled = true;
-    api("/api/muse-chat/send", { method: "POST", body: body })
+    const payloads=body.target==='all'?directAgents.map(target=>({...body,target})):[body];
+    Promise.allSettled(payloads.map(data=>api("/api/muse-chat/send",{method:"POST",body:data})))
+      .then(results=>{
+        const failed=payloads.filter((_,i)=>results[i].status==='rejected');
+        if(failed.length){
+          if(failed.length<results.length){input.value='';autoGrow(input);pollRoom()}
+          throw Error('전달 미확인 · '+failed.map(v=>v.target?targetMeta(v.target).short:'회의').join(', '));
+        }
+      })
       .then(function () {
         scope.value = "";
       input.value = "";
         autoGrow(input);
         if (isMeeting) toast("자동 회의 " + turns + "턴 시작 · 참가 " + state.agents.length + "명");
-        else if (state.target === "all") toast("다섯 비서에게 보냈어요");
+        else if (state.target === "all") toast("네 비서에게 보냈어요");
         return pollRoom();
       }).catch(function (err) {
         toast(err.kind === "setup" ? "RELAY_URL이 설정되지 않았습니다" : (err.message || "보내지 못했어요"));
@@ -1511,30 +1540,24 @@
     }
     function refresh(){connect();q('p').textContent='현황 조회 중…';pollInstruct()}
     q('#open').onclick=()=>{dlg.showModal();refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden&&dlg.open)connect()},12000)};
-    const shortcut=el('button','pick','왕실장 지시');
-    shortcut.type='button';shortcut.id='wang-instruct';
-    shortcut.setAttribute('aria-haspopup','dialog');
-    shortcut.style.cssText='background:#ffda77;color:#302402;border-color:#ffda77;font-weight:bold';
-    function compose(input){
+    function compose(input,submit=false){
       const field=q('textarea');
-      if(!busy && !field.value && input.value.trim() && input.value.length<=field.maxLength && !state.sending){
-        field.value=input.value;
-        input.value='';
-        autoGrow(input);
-        q('#result').textContent='왕실장에게 보낼 내용을 확인하세요. 아직 전송 전입니다.';
-      }else if(input.value.trim()){
-        q('#result').textContent='기존 입력을 유지했습니다. 일반 질문은 원래 입력창에 남아 있습니다.';
+      if(busy||state.sending)return;
+      if(field.value||input.value.length>field.maxLength){
+        q('#result').textContent=field.value?'왕실장에 작성 중인 글이 있어 전송하지 않았습니다. 하단 입력도 유지됩니다.':'3,000자 이내로 줄여 주세요. 하단 입력은 유지됩니다.';
+        q('#open').click();return;
       }
+      field.value=input.value;input.value='';autoGrow(input);
+      q('#result').textContent='내용 확인 후 지시 보내기를 누르세요.';
       q('#open').click();
+      if(submit)q('#send').click();
     }
-    shortcut.onclick=()=>compose($('#instruct-input'));
-    $('#target-picks').prepend(shortcut);
     q('#close').onclick=()=>dlg.close();
     q('#retry').onclick=refresh;
     dlg.onclose=()=>{seq++;clearInterval(timer);last=-1;q('aside').replaceChildren();list.replaceChildren()};
     function resume(){if(dlg.open&&!document.hidden)refresh()}
     document.addEventListener('visibilitychange',resume);
-    return {dlg,draw,compose,remove(){shortcut.remove();active=false;clearInterval(timer);document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
+    return {dlg,draw,compose,remove(){active=false;clearInterval(timer);document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
   }
   var wang;
   var unmountERP;
@@ -1574,6 +1597,7 @@
     node.addEventListener("input", function () { autoGrow(node); });
     node.addEventListener("keydown", function (event) {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        if(form.id==="instruct-form" && direct==="wang")return;
         event.preventDefault();
         if (form.requestSubmit) form.requestSubmit();
         else form.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -1617,6 +1641,7 @@
       });
     });
 
+    document.querySelectorAll('#target-picks [data-direct]').forEach(b=>b.addEventListener('click',()=>chooseDirect(b.dataset.direct)));
     addScope($("#instruct-form"));
     addScope($("#room-form"));
     $("#instruct-form").addEventListener("submit", sendInstruct);
@@ -1657,6 +1682,7 @@
     state.mode = sessionStorage.getItem(KEY.mode) === "meeting" ? "meeting" : "single";
     state.turns = Number(sessionStorage.getItem(KEY.turns)) || 4;
     state.target = sessionStorage.getItem(KEY.target) || "pickle";
+    if(state.target==="foresco-chief")state.target="pickle";
     try {
       var saved = JSON.parse(sessionStorage.getItem(KEY.agents) || "null");
       if (Array.isArray(saved)) state.agents = normalizeAgents(saved);
