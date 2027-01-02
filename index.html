@@ -17,7 +17,7 @@
       <div class="login__card" style="margin:auto">
         <div class="login__mark" aria-hidden="true">🗂️</div>
         <h1 class="login__title">AI 비서실</h1>
-        <p class="login__sub">오실장 · 메타 뮤즈 · 듀실장 · ChatGPT Dot · Foresco Chief</p>
+        <p class="login__sub">왕실장 · 오실장 · 메타 뮤즈 · 듀실장 · ChatGPT Dot</p>
         <div class="login__button" id="gsi-button"></div>
         <p class="login__note" id="login-note" hidden></p>
         <p class="login__hint">허용된 구글 계정으로만 열립니다</p>
@@ -31,7 +31,7 @@
         <script>
         (()=>{
           const field=document.getElementById('office-address'),status=document.getElementById('copy-result');
-          field.value='https://harryseung-svg.github.io/ai-office-web/?v=20270102desk5';
+          field.value='https://harryseung-svg.github.io/ai-office-web/?v=20270102wang6';
           document.getElementById('office-copy').onclick=async()=>{
             try {
               await navigator.clipboard.writeText(field.value);
@@ -610,12 +610,13 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
         </div>
         <div class="targetbar">
           <div class="picks" id="target-picks">
-            <button class="pick" type="button" data-target="all">👥 전체</button>
-            <button class="pick" type="button" data-target="muse">🎼 뮤즈</button>
-            <button class="pick is-active" type="button" data-target="pickle">🥒 오실장</button>
-            <button class="pick" type="button" data-target="claude-duet">🎭 듀실장</button>
-            <button class="pick" type="button" data-target="dot">🔵 Dot</button>
-            <button class="pick" type="button" data-target="foresco-chief">🌲 Chief</button>
+            <button class="pick is-active" type="button" id="wang-instruct" data-direct="wang">왕실장</button>
+            <button class="pick" type="button" data-direct="all">👥 비서 4명</button>
+            <button class="pick" type="button" data-direct="muse">🎼 뮤즈</button>
+            <button class="pick" type="button" data-direct="pickle">🥒 오실장</button>
+            <button class="pick" type="button" data-direct="claude-duet">🎭 듀실장</button>
+            <button class="pick" type="button" data-direct="dot">🔵 Dot</button>
+
           </div>
         </div>
 
@@ -623,10 +624,10 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
 
         <form class="composer composer--plain" id="instruct-form">
           <div class="composer__row">
-            <textarea id="instruct-input" rows="2" placeholder="오실장에게 한 번 묻고 한 번 답합니다" enterkeyhint="send"></textarea>
+            <textarea id="instruct-input" rows="2" placeholder="왕실장에게 지시할 내용을 입력하세요" enterkeyhint="send"></textarea>
             <button class="send" id="instruct-send" type="submit" aria-label="보내기">보내기</button>
           </div>
-          <p class="composer__hint" id="instruct-hint">1회 질문 · 고른 AI 한 명이 답합니다 (전체 = 다섯 명 각자)</p>
+          <p class="composer__hint" id="instruct-hint">왕실장 전용 · 민감정보 입력 금지</p>
         </form>
       </section>
 
@@ -657,12 +658,11 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
             <div class="setup__row">
               <span class="setup__label">받는 AI</span>
               <div class="picks">
-                <button class="pick" type="button" data-target="all">👥 전체</button>
+                <button class="pick" type="button" data-target="all">👥 비서 4명</button>
                 <button class="pick" type="button" data-target="muse">🎼 뮤즈</button>
                 <button class="pick is-active" type="button" data-target="pickle">🥒 오실장</button>
                 <button class="pick" type="button" data-target="claude-duet">🎭 듀실장</button>
                 <button class="pick" type="button" data-target="dot">🔵 Dot</button>
-                <button class="pick" type="button" data-target="foresco-chief">🌲 Chief</button>
               </div>
             </div>
           </div>
@@ -676,14 +676,13 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
                 <button class="pick is-active" type="button" data-agent="pickle">🥒 오실장</button>
                 <button class="pick" type="button" data-agent="claude-duet">🎭 듀실장</button>
                 <button class="pick" type="button" data-agent="dot">🔵 Dot</button>
-                <button class="pick" type="button" data-agent="foresco-chief">🌲 Chief</button>
               </div>
             </div>
             <div class="setup__row">
               <span class="setup__label">프리셋</span>
               <div class="pills" id="meeting-presets">
                 <button class="pill is-active" type="button" data-preset="pair">2인 오실장·뮤즈</button>
-                <button class="pill" type="button" data-preset="all">5인 전체</button>
+                <button class="pill" type="button" data-preset="all">4인 전체</button>
               </div>
             </div>
             <div class="setup__row">
@@ -804,6 +803,6 @@ photo.onchange=()=>{const files=Array.from(photo.files);if(files.length)review(f
 
   <script src="config.js?v=20261216b"></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <script src="app.js?v=20270102desk5"></script>
+  <script src="app.js?v=20270102wang6"></script>
 </body>
 </html>
