@@ -301,7 +301,7 @@
   window.officeCall=async function(route,body){
     const s=state.session;
     if(!s||!s.officeToken||s.expiresAt<Date.now())throw appError("auth","로그인 필요",401);
-    if(!["planner","feed","erp","wang/desk"].includes(route))throw Error();
+    if(!["planner","feed","erp","wang/desk","wang/duet"].includes(route))throw Error();
     const r=await fetch(officeOrigin+"/api/office/"+route,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+s.officeToken,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,cache:"no-store",redirect:"error",credentials:"omit",signal:AbortSignal.timeout(20000)});
     if(!r.ok)throw appError("api","조회 실패",r.status);
     const x=await r.json();
@@ -1470,6 +1470,8 @@
       <textarea id="command" maxlength="3000" rows="3" placeholder="확인할 업무나 지시를 입력하세요" required></textarea>
       <div><span id="result" role="status">민감정보 입력 금지</span><button id="send" type="submit">지시 보내기</button></div>
     </form>
+    <h3>Claude Duet · 왕실장 보고함</h3>
+    <small id="duetStatus" role="status">연결 확인 중</small><div id="duetRows" style="display:block"></div>
     <h3>왕실장 보고 및 지시 내역</h3><aside></aside>
     <h3>비서별 지시와 답변</h3><section></section></main></dialog>`;
     const q=s=>root.querySelector(s),dlg=q('dialog'),list=q('section');
@@ -1557,11 +1559,98 @@
     dlg.onclose=()=>{seq++;clearInterval(timer);last=-1;q('aside').replaceChildren();list.replaceChildren()};
     function resume(){if(dlg.open&&!document.hidden)refresh()}
     document.addEventListener('visibilitychange',resume);
-    return {dlg,draw,compose,remove(){active=false;clearInterval(timer);document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
+    function duet(doc,note){
+      if(!active)return;
+      q('#duetStatus').textContent=note;
+      if(!doc)return;
+      const box=q('#duetRows');
+      const key=JSON.stringify(doc.items.map(x=>[x.id,x.direct]));
+      if(box.dataset.key===key)return;
+      box.dataset.key=key;
+      box.replaceChildren();
+      for(const x of doc.items.slice().reverse()){
+        const card=el('details','entry');
+        const stamp=new Date(x.received).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
+        card.append(el('summary','',(x.test?'시험 보고':'참고 보고')+' · '+stamp+(x.direct?' · 직접 수신':' · 웹 수신')));
+        card.append(el('article','',x.reply));box.append(card);
+      }
+    }
+    return {dlg,draw,compose,duet,remove(){active=false;clearInterval(timer);document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
   }
-  var wang;
+  function startDuetBridge(panel) {
+    const user=state.session, path='wang/duet', tag='[왕실장 보고]', test=tag+' 다솔하늘';
+    let alive=true, busy=false, timer, failedSend=false;
+    const current=()=>alive && user===state.session && !document.hidden;
+    function render(doc,note) {
+      if(current())panel.duet(doc,note);
+    }
+    async function tick(){
+      if(!current()||busy)return;
+      busy=true;
+      try {
+        if(!user?.officeToken||baseUrl()!=='https://wang.foresco.biz') {
+          render(null,'두 서버에 다시 로그인해 주세요.');return;
+        }
+        let doc=await window.officeCall(path);
+        if(!current())return;
+        const lane='?source=claude-duet&agent=claude-duet';
+        const replies=await api('/api/muse-chat/replies'+lane+'&limit=200');
+        if(!current())return;
+        const known=new Set(doc.known), rows=[];
+        let unverified=false, seen=false;
+        for(const r of replies.items){
+          if(r.source!=='claude-duet'||r.agent!=='claude-duet'||r.meeting_id||
+             r.domain_scope!=='general'||r.status!=='done')continue;
+          if(r.topic===test)seen=true;
+          if(known.has(r.id)||typeof r.reply!=='string'||
+             !(r.topic?.startsWith(tag)||/^\s*(?:\[왕실장 보고\]|왕실장님?\s*(?:께|에게|,))/.test(r.reply)))continue;
+          if(r.answered_via!=='agent-key'||(r.answered_by&&r.answered_by!=='claude-duet')||
+             !/^it_[0-9a-f]{12,40}$/.test(r.id)||!r.reply.trim()||r.reply.length>16000||
+             !Number.isFinite(Date.parse(r.replied_at))){unverified=true;continue}
+          const {source,agent,status,answered_via,answered_by,domain_scope,reply,replied_at,id}=r;
+          rows.push({source,agent,status,answered_via,answered_by,domain_scope,reply,replied_at,id,
+                     topic:r.topic===test?test:r.topic?.startsWith(tag)?tag:''});
+        }
+        if(rows.length){
+          for(let i=0;i<rows.length;i+=3){
+            if(!current())return;
+            await window.officeCall(path,{rows:rows.slice(i,i+3)});
+          }
+          if(!current())return;
+          doc=await window.officeCall(path);
+        }
+        if(!current())return;
+        if(!doc.test_reserved&&!seen&&!doc.items.some(x=>x.test)){
+          const pending=await api('/api/muse-chat/pending'+lane);
+          if(!current())return;
+          if(!pending.items.some(r=>r.topic===test)){
+            doc=await window.officeCall(path,{op:'reserve'});
+            if(!current())return;
+            if(doc.reserved){
+              failedSend=true;
+              const ack=await api('/api/muse-chat/send',{method:'POST',body:{
+                target:'claude-duet',domain_scope:'general',topic:test,meeting_turns:1,
+                message:'왕실장입니다. 앞으로 왕실장 앞으로 보내는 일반 참고 보고는 [왕실장 보고]로 시작해 주세요. Chief는 앤실장입니다. 회장님 지시로 수신 시험을 합니다. 이 답변에 [왕실장 보고] 다솔하늘 · 참고용 보고 · 결제 및 외부 발송 금지를 포함하고 본인 말로 수신 사실을 한 줄 적어 주세요. 실제 업무 자료는 제외하세요.'}});
+              if(!ack.ok||ack.item?.agent!=='claude-duet')throw Error();
+              failedSend=false;
+            }
+          }
+        }
+        render(doc,unverified?'발신 인증 또는 형식 미확인 건이 있습니다.':
+          doc.items.some(x=>x.test)?'시험 보고 수신 확인':failedSend?'시험 요청 접수 미확인':'시험 보고 수신 대기');
+      }catch(e){
+        render(null,e.status===401||e.status===403?'회장님 계정으로 다시 로그인해 주세요.':'보고 동기화 미확인 · 자동 재시도 중');
+      }finally{busy=false}
+    }
+    timer=setInterval(tick,15000);
+    document.addEventListener('visibilitychange',tick);tick();
+    return ()=>{alive=false;clearInterval(timer);document.removeEventListener('visibilitychange',tick)};
+  }
+
+  var wang, stopDuet;
   var unmountERP;
   function stopTimers() {
+    if(stopDuet){stopDuet();stopDuet=null}
     if(wang){wang.remove();wang=null}
     if(unmountERP){unmountERP();unmountERP=null;}
     if (state.timers.instruct) clearInterval(state.timers.instruct);
@@ -1576,6 +1665,7 @@
     stopTimers();
     unmountERP=mountERP();
     wang=mountWang();
+    if(wang)stopDuet=startDuetBridge(wang);
     state.timers.instruct = setInterval(function () {
       if ((state.tab === "instruct" || wang?.dlg.open) && !document.hidden) pollInstruct();
     }, POLL.instruct);
