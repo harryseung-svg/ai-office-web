@@ -301,7 +301,7 @@
   window.officeCall=async function(route,body){
     const s=state.session;
     if(!s||!s.officeToken||s.expiresAt<Date.now())throw appError("auth","로그인 필요",401);
-    if(!["planner","feed","erp"].includes(route))throw Error();
+    if(!["planner","feed","erp","wang"].includes(route))throw Error();
     const r=await fetch(officeOrigin+"/api/office/"+route,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+s.officeToken,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,cache:"no-store",redirect:"error",credentials:"omit",signal:AbortSignal.timeout(20000)});
     if(!r.ok)throw appError("api","조회 실패",r.status);
     const x=await r.json();
@@ -634,8 +634,10 @@
       var waiting = merged.filter(function (item) { return item.status === "pending"; }).length;
       setStatus("instruct", waiting);
       renderPendingChips(merged);
+      wang?.draw(true);
     }).catch(function (err) {
       if (err.kind === "auth" || err.kind === "setup") return;
+      wang?.draw(false);
       setStatus("instruct", 0, "error");
     });
   }
@@ -1399,8 +1401,80 @@
     const timer=setInterval(refresh,60000);refresh();
     return ()=>{active=false;clearInterval(timer);document.removeEventListener("visibilitychange",visible);dlg.close();host.remove()};
   }
+  function mountWang(){
+    const host=document.createElement('div');
+    host.id='wang-center';
+    host.style.cssText='margin-right:auto;flex:none';
+    $('.topbar__brand').after(host);
+    const root=host.attachShadow({mode:'closed'});
+    root.innerHTML=`<style>
+      *{box-sizing:border-box}button,a{font:700 14px system-ui;border:none;cursor:pointer;border-radius:10px;padding:10px 12px;background:#e3f4ef;color:#07534b}
+      #open{background:#ffda77;color:#302402;min-height:40px}
+      dialog{margin:auto;width:min(540px,95vw);max-height:88dvh;border:0;border-radius:18px;padding:0;color:#183146;background:#f5f8fa;font:15px/1.5 system-ui;overflow:auto}
+      dialog::backdrop{background:#051220ad}
+      header{position:sticky;top:0;padding:16px;background:#113742;color:white}
+      div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+      a{display:block;background:#ffda77;color:#302402;text-align:center;text-decoration:none;margin:12px 0 6px;font-size:16px}
+      a:not([href]){display:none}small{display:block;color:#d7e9eb}main{padding:16px}
+      p{margin:6px 0;color:#546776;font-size:13px}
+      details{background:white;border:1px solid #dce5ea;border-radius:12px;padding:12px;margin-top:10px;overflow-wrap:anywhere}
+      summary{cursor:pointer}strong{display:block;color:#006556;font-size:13px;margin-bottom:4px}
+      article{white-space:pre-wrap;margin-top:10px;border-top:1px solid #ddd;padding-top:10px}
+    </style><button id="open" aria-haspopup="dialog">왕실장</button>
+    <dialog aria-label="왕실장 업무현황"><header><div><b>왕실장 · 통합보고</b><button id="close">닫기 ×</button></div>
+    <a target="_blank" rel="noopener noreferrer">왕실장 보고 보기 · 바로 지시 ↗</a><small></small></header>
+    <main><div><b>비서실 지시 현황</b><button id="retry">새로고침</button></div>
+    <p role="status"></p><section></section></main></dialog>`;
+    const q=s=>root.querySelector(s),dlg=q('dialog'),link=q('a'),list=q('section');
+    let timer,seq=0,active=true;
+    async function connect(){
+      const id=++seq;
+      link.removeAttribute('href');
+      q('small').textContent='전용 대화 연결 중…';
+      try{
+        const {thread}=await window.officeCall('wang');
+        if(!active||seq!==id)return;
+        if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(thread))throw Error();
+        link.href='https://chatgpt.com/c/'+thread;
+        q('small').textContent='ChatGPT에서 왕실장 통합보고를 확인하고 지시를 보내세요.';
+      }catch{
+        if(active&&seq===id)q('small').textContent='전용 대화 연결 실패 · 새로고침 후에도 계속되면 다시 로그인하세요.';
+      }
+    }
+    function draw(ok){
+      if(!dlg.open)return;
+      if(!ok){q('p').textContent='현황 조회 실패 · 새로고침해 주세요.';list.replaceChildren();return}
+      const rows=state.instructItems.slice().reverse();
+      const pending=rows.filter(x=>x.status==='pending').length;
+      const answers=rows.filter(x=>x.status==='done'&&x.reply).length;
+      q('p').textContent='답변 대기 '+pending+'건 · 최근 답변 '+answers+'건 · '+new Date(state.lastInstructAt).toLocaleTimeString('ko-KR')+' 조회';
+      const opened=new Set([...list.querySelectorAll('details[open]')].map(e=>e.dataset.key));
+      const frag=document.createDocumentFragment();
+      for(const x of rows){
+        const d=document.createElement('details'),s=document.createElement('summary');
+        d.dataset.key=String(x.id);d.open=opened.has(d.dataset.key);
+        const done=x.status==='done'&&x.reply;
+        s.append(el('strong','',metaOf(x).short+' · '+(done?'답변 도착':x.status==='pending'?'대기':'미확인')+' · '+fmtTime(x.created_at)));
+        const title=cleanTopic(x.message,false);
+        s.append(document.createTextNode(title.length>80?title.slice(0,80)+'…':title));
+        d.append(s,el('article','',title+(done?'\n\n'+x.reply:'')));frag.append(d)
+      }
+      list.replaceChildren(frag);
+      if(!rows.length)list.textContent='조회된 지시가 없습니다.';
+    }
+    function refresh(){connect();q('p').textContent='현황 조회 중…';pollInstruct()}
+    q('#open').onclick=()=>{dlg.showModal();refresh()};
+    q('#close').onclick=()=>dlg.close();
+    q('#retry').onclick=refresh;
+    dlg.onclose=()=>{seq++;link.removeAttribute('href');list.replaceChildren()};
+    function resume(){if(dlg.open&&!document.hidden)refresh()}
+    document.addEventListener('visibilitychange',resume);
+    return {dlg,draw,remove(){active=false;document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
+  }
+  var wang;
   var unmountERP;
   function stopTimers() {
+    if(wang){wang.remove();wang=null}
     if(unmountERP){unmountERP();unmountERP=null;}
     if (state.timers.instruct) clearInterval(state.timers.instruct);
     if (state.timers.room) clearInterval(state.timers.room);
@@ -1413,8 +1487,9 @@
   function startTimers() {
     stopTimers();
     unmountERP=mountERP();
+    wang=mountWang();
     state.timers.instruct = setInterval(function () {
-      if (state.tab === "instruct" && !document.hidden) pollInstruct();
+      if ((state.tab === "instruct" || wang?.dlg.open) && !document.hidden) pollInstruct();
     }, POLL.instruct);
     state.timers.room = setInterval(function () {
       if (state.tab === "room" && !document.hidden) pollRoom();
