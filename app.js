@@ -301,7 +301,7 @@
   window.officeCall=async function(route,body){
     const s=state.session;
     if(!s||!s.officeToken||s.expiresAt<Date.now())throw appError("auth","로그인 필요",401);
-    if(!["planner","feed","erp","wang"].includes(route))throw Error();
+    if(!["planner","feed","erp","wang/desk"].includes(route))throw Error();
     const r=await fetch(officeOrigin+"/api/office/"+route,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+s.officeToken,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,cache:"no-store",redirect:"error",credentials:"omit",signal:AbortSignal.timeout(20000)});
     if(!r.ok)throw appError("api","조회 실패",r.status);
     const x=await r.json();
@@ -1408,39 +1408,79 @@
     $('.topbar__brand').after(host);
     const root=host.attachShadow({mode:'closed'});
     root.innerHTML=`<style>
-      *{box-sizing:border-box}button,a{font:700 14px system-ui;border:none;cursor:pointer;border-radius:10px;padding:10px 12px;background:#e3f4ef;color:#07534b}
+      *{box-sizing:border-box}button{font:700 14px system-ui;border:none;cursor:pointer;border-radius:10px;padding:10px 12px;background:#e3f4ef;color:#07534b}
       #open{background:#ffda77;color:#302402;min-height:40px}
       dialog{margin:auto;width:min(540px,95vw);max-height:88dvh;border:0;border-radius:18px;padding:0;color:#183146;background:#f5f8fa;font:15px/1.5 system-ui;overflow:auto}
       dialog::backdrop{background:#051220ad}
       header{position:sticky;top:0;padding:16px;background:#113742;color:white}
       div{display:flex;align-items:center;justify-content:space-between;gap:8px}
-      a{display:block;background:#ffda77;color:#302402;text-align:center;text-decoration:none;margin:12px 0 6px;font-size:16px}
-      a:not([href]){display:none}small{display:block;color:#d7e9eb}main{padding:16px}
+      small{display:block;color:#d7e9eb}main{padding:14px}
+      form,.entry{padding:12px;border:1px solid #dce5ea;background:white;border-radius:12px;margin-top:10px}
+      label,h3{font-size:15px;font-weight:700}h3{margin:18px 0 6px}
+      textarea{display:block;width:100%;font:16px/1.4 system-ui;background:#f6f9fa;color:#183146;border:1px solid #c9d9da;border-radius:9px;margin:8px 0;padding:10px;resize:vertical}
+      #send{background:#08645b;color:white;flex:none;min-height:44px}#send:disabled{opacity:.6}
+      #result{font-size:12px;color:#405b64}aside{font-size:14px;overflow-wrap:anywhere}
+      .entry{display:block;white-space:pre-wrap}.entry article{margin:6px 0 0}
       p{margin:6px 0;color:#546776;font-size:13px}
       details{background:white;border:1px solid #dce5ea;border-radius:12px;padding:12px;margin-top:10px;overflow-wrap:anywhere}
       summary{cursor:pointer}strong{display:block;color:#006556;font-size:13px;margin-bottom:4px}
       article{white-space:pre-wrap;margin-top:10px;border-top:1px solid #ddd;padding-top:10px}
     </style><button id="open" aria-haspopup="dialog">왕실장</button>
     <dialog aria-label="왕실장 업무현황"><header><div><b>왕실장 · 통합보고</b><button id="close">닫기 ×</button></div>
-    <a target="_blank" rel="noopener noreferrer">왕실장 보고 보기 · 바로 지시 ↗</a><small></small></header>
-    <main><div><b>비서실 지시 현황</b><button id="retry">새로고침</button></div>
-    <p role="status"></p><section></section></main></dialog>`;
-    const q=s=>root.querySelector(s),dlg=q('dialog'),link=q('a'),list=q('section');
-    let timer,seq=0,active=true;
+    <small>비서실 지시 현황과 왕실장 답변</small></header>
+    <main><div><b>비서실 업무현황</b><button id="retry">새로고침</button></div>
+    <p role="status"></p>
+    <form><label for="command">왕실장에게 지시</label>
+      <textarea id="command" maxlength="3000" rows="3" placeholder="확인할 업무나 지시를 입력하세요" required></textarea>
+      <div><span id="result" role="status">민감정보 입력 금지</span><button id="send" type="submit">지시 보내기</button></div>
+    </form>
+    <h3>왕실장 보고 및 지시 내역</h3><aside></aside>
+    <h3>비서별 지시와 답변</h3><section></section></main></dialog>`;
+    const q=s=>root.querySelector(s),dlg=q('dialog'),list=q('section');
+    let timer,seq=0,active=true,busy=false,last=-1,draft=null;
+    function paint(doc){
+      if(!active||!dlg.open||doc.rev<last)return;
+      last=doc.rev;
+      const box=q('aside'),parts=document.createDocumentFragment();
+      const names={queued:'접수 · 전달 대기',sending:'전달 확인 중',sent:'전달 완료 · 답변 대기',answered:'왕실장 답변',error:'전달 미확인',report:'왕실장 보고'};
+      for(const x of doc.items.slice().reverse()){
+        const card=el('div','entry'),stamp=new Date(x.ts*1000).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'});
+        card.append(el('strong','',(names[x.status]||'미확인')+' · '+stamp));
+        if(x.text)card.append(el('span','',x.text));
+        if(x.reply)card.append(el('article','',x.reply));
+        parts.append(card)
+      }
+      box.replaceChildren(parts);
+      if(!doc.items.length)box.textContent='아직 등록된 지시가 없습니다.';
+    }
     async function connect(){
       const id=++seq;
-      link.removeAttribute('href');
-      q('small').textContent='전용 대화 연결 중…';
       try{
-        const {thread}=await window.officeCall('wang');
-        if(!active||seq!==id)return;
-        if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(thread))throw Error();
-        link.href='https://chatgpt.com/c/'+thread;
-        q('small').textContent='ChatGPT에서 왕실장 통합보고를 확인하고 지시를 보내세요.';
-      }catch{
-        if(active&&seq===id)q('small').textContent='전용 대화 연결 실패 · 새로고침 후에도 계속되면 다시 로그인하세요.';
+        const doc=await window.officeCall('wang/desk');
+        if(active&&seq===id)paint(doc)
+      }catch(e){
+        if(active&&seq===id&&dlg.open){
+          q('aside').textContent=e.status===401||e.status===403||!state.session?.officeToken?'비서실 계정 인증이 필요합니다. 다시 로그인해 주세요.':'왕실장 내역 조회 실패 · 자동 재시도 중';
+        }
       }
     }
+    q('form').onsubmit=async e=>{
+      e.preventDefault();
+      const field=q('textarea'),text=field.value.trim();
+      if(!text||busy)return;
+      if(!draft||draft.text!==text)draft={id:crypto.randomUUID(),text};
+      busy=true;field.readOnly=true;q('#send').disabled=true;
+      q('#result').textContent='접수 확인 중…';
+      try{
+        const doc=await window.officeCall('wang/desk',draft);
+        if(!doc.items.some(x=>x.id===draft.id&&x.text===text))throw Error();
+        if(!active)return;
+        ++seq;paint(doc);field.value='';draft=null;
+        q('#result').textContent='접수 완료 · 아래에서 진행 상태를 확인하세요.';
+      }catch(err){
+        q('#result').textContent=err.status===401||err.status===403||!state.session?.officeToken?'인증 필요 · 다시 로그인하세요.':'접수 미확인 · 같은 내용으로 다시 시도하세요.';
+      }finally{busy=false;field.readOnly=false;q('#send').disabled=false}
+    };
     function draw(ok){
       if(!dlg.open)return;
       if(!ok){q('p').textContent='현황 조회 실패 · 새로고침해 주세요.';list.replaceChildren();return}
@@ -1463,13 +1503,13 @@
       if(!rows.length)list.textContent='조회된 지시가 없습니다.';
     }
     function refresh(){connect();q('p').textContent='현황 조회 중…';pollInstruct()}
-    q('#open').onclick=()=>{dlg.showModal();refresh()};
+    q('#open').onclick=()=>{dlg.showModal();refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden&&dlg.open)connect()},12000)};
     q('#close').onclick=()=>dlg.close();
     q('#retry').onclick=refresh;
-    dlg.onclose=()=>{seq++;link.removeAttribute('href');list.replaceChildren()};
+    dlg.onclose=()=>{seq++;clearInterval(timer);last=-1;q('aside').replaceChildren();list.replaceChildren()};
     function resume(){if(dlg.open&&!document.hidden)refresh()}
     document.addEventListener('visibilitychange',resume);
-    return {dlg,draw,remove(){active=false;document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
+    return {dlg,draw,remove(){active=false;clearInterval(timer);document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
   }
   var wang;
   var unmountERP;
