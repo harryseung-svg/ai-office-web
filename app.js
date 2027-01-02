@@ -736,6 +736,13 @@
     var input = $("#instruct-input");
     var text = input.value.trim();
     if (!text) return;
+    if(wang && /왕\s*실장/.test(text)){
+      const recipient=targetMeta(state.target).name;
+      if(!confirm('현재 받는 AI는 '+recipient+'입니다. 왕실장에게는 전달되지 않습니다.\n\n현재 수신자에게 보내려면 확인을 누르세요. 취소하면 전송 없이 왕실장 지시 화면을 엽니다.')){
+        wang.compose(input);
+        return;
+      }
+    }
     var scope = selectedScope(input);
     if (!scope) return;
     state.sending = true;
@@ -1508,14 +1515,26 @@
     shortcut.type='button';shortcut.id='wang-instruct';
     shortcut.setAttribute('aria-haspopup','dialog');
     shortcut.style.cssText='background:#ffda77;color:#302402;border-color:#ffda77;font-weight:bold';
-    shortcut.onclick=()=>q('#open').click();
+    function compose(input){
+      const field=q('textarea');
+      if(!busy && !field.value && input.value.trim() && input.value.length<=field.maxLength && !state.sending){
+        field.value=input.value;
+        input.value='';
+        autoGrow(input);
+        q('#result').textContent='왕실장에게 보낼 내용을 확인하세요. 아직 전송 전입니다.';
+      }else if(input.value.trim()){
+        q('#result').textContent='기존 입력을 유지했습니다. 일반 질문은 원래 입력창에 남아 있습니다.';
+      }
+      q('#open').click();
+    }
+    shortcut.onclick=()=>compose($('#instruct-input'));
     $('#target-picks').prepend(shortcut);
     q('#close').onclick=()=>dlg.close();
     q('#retry').onclick=refresh;
     dlg.onclose=()=>{seq++;clearInterval(timer);last=-1;q('aside').replaceChildren();list.replaceChildren()};
     function resume(){if(dlg.open&&!document.hidden)refresh()}
     document.addEventListener('visibilitychange',resume);
-    return {dlg,draw,remove(){shortcut.remove();active=false;clearInterval(timer);document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
+    return {dlg,draw,compose,remove(){shortcut.remove();active=false;clearInterval(timer);document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
   }
   var wang;
   var unmountERP;
