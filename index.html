@@ -13,14 +13,40 @@
   <div class="app" id="app">
 
     <!-- ── 로그인 ─────────────────────────────────────────────── -->
-    <section class="login" id="login-view">
-      <div class="login__card">
+    <section class="login" id="login-view" style="overflow:auto;min-height:0;align-items:flex-start">
+      <div class="login__card" style="margin:auto">
         <div class="login__mark" aria-hidden="true">🗂️</div>
         <h1 class="login__title">AI 비서실</h1>
         <p class="login__sub">오실장 · 메타 뮤즈 · 듀실장 · ChatGPT Dot · Foresco Chief</p>
         <div class="login__button" id="gsi-button"></div>
         <p class="login__note" id="login-note" hidden></p>
         <p class="login__hint">허용된 구글 계정으로만 열립니다</p>
+        <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:16px;font-size:14px;line-height:1.55;word-break:keep-all">
+          <strong>로그인 창이 하얗게 보이나요?</strong>
+          <p style="margin:6px 0 12px">빈 창을 닫고 아래 주소를 복사해 Safari 또는 Chrome 주소창에 붙여넣으세요.</p>
+          <button type="button" id="office-copy" style="background:#076155;color:white;border:0;border-radius:12px;width:100%;min-height:46px;font-weight:bold;cursor:pointer">AI 비서실 주소 복사</button>
+          <input hidden readonly id="office-address" aria-label="AI 비서실 주소" style="width:100%;font-size:16px;margin-top:8px">
+          <div role="status" id="copy-result" style="margin-top:6px"></div>
+        </div>
+        <script>
+        (()=>{
+          const field=document.getElementById('office-address'),status=document.getElementById('copy-result');
+          field.value='https://harryseung-svg.github.io/ai-office-web/?v=20270102login2';
+          document.getElementById('office-copy').onclick=async()=>{
+            try {
+              await navigator.clipboard.writeText(field.value);
+              field.hidden=true;
+              status.textContent='복사했습니다. Safari 또는 Chrome에서 열어 주세요.';
+            } catch {
+              field.hidden=false;
+              field.focus();
+              field.select();
+              field.setSelectionRange(0,field.value.length);
+              status.textContent='주소를 길게 눌러 복사해 주세요.';
+            }
+          };
+        })();
+        </script>
       </div>
     </section>
 
