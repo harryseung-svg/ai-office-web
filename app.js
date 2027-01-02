@@ -1504,12 +1504,18 @@
     }
     function refresh(){connect();q('p').textContent='현황 조회 중…';pollInstruct()}
     q('#open').onclick=()=>{dlg.showModal();refresh();clearInterval(timer);timer=setInterval(()=>{if(!document.hidden&&dlg.open)connect()},12000)};
+    const shortcut=el('button','pick','왕실장 지시');
+    shortcut.type='button';shortcut.id='wang-instruct';
+    shortcut.setAttribute('aria-haspopup','dialog');
+    shortcut.style.cssText='background:#ffda77;color:#302402;border-color:#ffda77;font-weight:bold';
+    shortcut.onclick=()=>q('#open').click();
+    $('#target-picks').prepend(shortcut);
     q('#close').onclick=()=>dlg.close();
     q('#retry').onclick=refresh;
     dlg.onclose=()=>{seq++;clearInterval(timer);last=-1;q('aside').replaceChildren();list.replaceChildren()};
     function resume(){if(dlg.open&&!document.hidden)refresh()}
     document.addEventListener('visibilitychange',resume);
-    return {dlg,draw,remove(){active=false;clearInterval(timer);document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
+    return {dlg,draw,remove(){shortcut.remove();active=false;clearInterval(timer);document.removeEventListener('visibilitychange',resume);dlg.close();host.remove()}}
   }
   var wang;
   var unmountERP;
